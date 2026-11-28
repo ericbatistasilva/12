@@ -31,23 +31,30 @@ export class GameEngine {
   private readonly uWaterSpeed = { value: 1.75 };
   private readonly uFoliageAmp = { value: 0.015 };
   private readonly uFoliageSpeed = { value: 1.45 };
+  private readonly uEnableWaterEffects = { value: 1.0 };
   private activeQuality: QualityPreset = 'balanced';
+  private activeProfile: QualityProfile;
   private userShadowsEnabled = true;
   private userFogEnabled = true;
 
   constructor(canvas: HTMLCanvasElement, initialSettings: GameSettings, atlasSeed = 1337) {
     this.canvas = canvas;
-    const rawQuality = (initialSettings as GameSettings & { quality?: string }).quality;
+    const rawQuality = initialSettings.quality;
     this.activeQuality = normalizeQualityPreset(rawQuality);
     this.userShadowsEnabled = initialSettings.shadows ?? true;
     this.userFogEnabled = initialSettings.fog ?? true;
     const profile = getQualityProfile(this.activeQuality);
+    this.activeProfile = profile;
     const effective = resolveEffectiveVisualFlags(
       { shadows: this.userShadowsEnabled, fog: this.userFogEnabled },
       profile
     );
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: profile.antialias,
+      powerPreference: 'high-performance'
+    });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = profile.toneMappingExposure;
@@ -64,7 +71,7 @@ export class GameEngine {
 
     const width = window.innerWidth || 800;
     const height = window.innerHeight || 600;
-    this.camera = new THREE.PerspectiveCamera(initialSettings.fov, width / height, 0.1, 180);
+    this.camera = new THREE.PerspectiveCamera(initialSettings.fov, width / height, 0.1, profile.cameraFar);
 
     this.skyDome = createAtmosphericSkyDome(profile);
     this.scene.add(this.skyDome.mesh);
@@ -78,6 +85,8 @@ export class GameEngine {
     this.dirLight.shadow.mapSize.width = profile.shadowMapSize;
     this.dirLight.shadow.mapSize.height = profile.shadowMapSize;
     this.dirLight.shadow.radius = profile.shadowRadius;
+    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.normalBias = 0.02;
     this.dirLight.shadow.camera.near = 4;
     this.dirLight.shadow.camera.far = 140;
     const d = 36;
@@ -116,7 +125,8 @@ export class GameEngine {
       this.uWaterSpeed,
       this.uFoliageAmp,
       this.uFoliageSpeed,
-      'blockworld-transparent-water-foliage-v3'
+      this.uEnableWaterEffects,
+      'blockworld-transparent-water-foliage-v4'
     );
 
     const boxGeom = new THREE.BoxGeometry(1.006, 1.006, 1.006);
@@ -134,12 +144,19 @@ export class GameEngine {
     return this.activeQuality;
   }
 
+  public getActiveProfile(): QualityProfile {
+    return this.activeProfile;
+  }
+
   public setQualityPreset(preset: QualityPreset): void {
     this.activeQuality = preset;
-    this.applyProfile(getQualityProfile(preset));
+    const profile = getQualityProfile(preset);
+    this.activeProfile = profile;
+    this.applyProfile(profile);
   }
 
   private applyProfile(profile: QualityProfile): void {
+    this.activeProfile = profile;
     const effective = resolveEffectiveVisualFlags(
       { shadows: this.userShadowsEnabled, fog: this.userFogEnabled },
       profile
@@ -149,6 +166,7 @@ export class GameEngine {
     this.uWaterSpeed.value = profile.waterWaveSpeed;
     this.uFoliageAmp.value = profile.foliageSwayAmplitude;
     this.uFoliageSpeed.value = profile.foliageSwaySpeed;
+    this.uEnableWaterEffects.value = profile.enableWaterShaderEffects ? 1.0 : 0.0;
 
     this.renderer.toneMappingExposure = profile.toneMappingExposure;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.pixelRatioCap));
@@ -174,6 +192,7 @@ export class GameEngine {
     this.skyDome.uniforms.uZenithColor.value.setHex(profile.skyZenithColor);
     this.skyDome.uniforms.uHorizonColor.value.setHex(profile.skyHorizonColor);
     this.skyDome.uniforms.uSunIntensity.value = profile.sunDiscIntensity;
+    this.skyDome.uniforms.uCloudOctaves.value = profile.enableClouds ? profile.cloudOctaves : 0;
 
     this.opaqueMaterial.roughness = profile.opaqueRoughness;
     this.opaqueMaterial.metalness = profile.opaqueMetalness;
@@ -183,10 +202,15 @@ export class GameEngine {
     this.transparentMaterial.roughness = profile.transparentRoughness;
     this.transparentMaterial.metalness = profile.transparentMetalness;
     this.transparentMaterial.needsUpdate = true;
+
+    if (this.camera.far !== profile.cameraFar) {
+      this.camera.far = profile.cameraFar;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   applySettings(settings: GameSettings): void {
-    const rawQuality = (settings as GameSettings & { quality?: string }).quality;
+    const rawQuality = settings.quality;
     if (rawQuality !== undefined) {
       this.activeQuality = normalizeQualityPreset(rawQuality);
     }

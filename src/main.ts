@@ -34,6 +34,9 @@ class BlockWorldApp {
 
   private lastFrameTime = 0;
   private stepAccumulator = 0;
+  private fpsFrames = 0;
+  private fpsElapsed = 0;
+  private idleRenderAccumulator = 0;
 
   constructor() {
     this.settings = this.storage.loadSettings();
@@ -101,8 +104,10 @@ class BlockWorldApp {
         this.storage.saveSettings(updated);
         this.sound.configure(updated.sfxVolume, updated.muted);
         this.engine.applySettings(updated);
+        const profile = this.engine.getActiveProfile();
         this.player?.setSensitivity(updated.mouseSensitivity);
         if (this.chunks && this.player) {
+          this.chunks.setVertexAoEnabled(profile.enableVertexAo);
           this.chunks.updateAroundPosition(
             this.player.position.x,
             this.player.position.z,
@@ -325,6 +330,7 @@ class BlockWorldApp {
       this.engine.opaqueMaterial,
       this.engine.transparentMaterial
     );
+    chunkMgr.setVertexAoEnabled(this.engine.getActiveProfile().enableVertexAo);
 
     const playerCtrl = new PlayerController(spawn, 0, 0);
     playerCtrl.setSensitivity(this.settings.mouseSensitivity);
@@ -358,6 +364,7 @@ class BlockWorldApp {
       this.engine.opaqueMaterial,
       this.engine.transparentMaterial
     );
+    chunkMgr.setVertexAoEnabled(this.engine.getActiveProfile().enableVertexAo);
     chunkMgr.loadSavedChunks(saved.modifiedChunks);
 
     const playerCtrl = new PlayerController(
@@ -418,23 +425,19 @@ class BlockWorldApp {
   private startLoop(): void {
     this.lastFrameTime = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+      const rawDt = Math.max(0, (now - this.lastFrameTime) / 1000);
+      const dt = Math.min(rawDt, 0.05);
       this.lastFrameTime = now;
 
-      if (this.isInWorld() && this.player && this.chunks && this.generator && this.currentMeta) {
+      if (this.activeScreen === 'none' && this.isInWorld() && this.player && this.chunks && this.generator && this.currentMeta) {
         const prevPos = { ...this.player.position };
-
-        if (this.activeScreen === 'none') {
-          this.player.update(dt, this.chunks, this.engine.camera);
-        } else {
-          this.player.update(0, this.chunks, this.engine.camera);
-        }
+        this.player.update(dt, this.chunks, this.engine.camera);
 
         const movedDist = Math.hypot(
           this.player.position.x - prevPos.x,
           this.player.position.z - prevPos.z
         );
-        if (this.player.grounded && movedDist > 0.01 && this.activeScreen === 'none') {
+        if (this.player.grounded && movedDist > 0.01) {
           this.stepAccumulator += movedDist;
           if (this.stepAccumulator >= 2.2) {
             this.stepAccumulator = 0;
@@ -442,11 +445,13 @@ class BlockWorldApp {
           }
         }
 
+        const profile = this.engine.getActiveProfile();
         this.chunks.updateAroundPosition(
           this.player.position.x,
           this.player.position.z,
           this.settings.renderDistance,
-          3
+          profile.maxMeshRebuildsPerFrame,
+          profile.maxChunkGensPerFrame
         );
         this.engine.syncSunWithPlayer(this.player.position.x, this.player.position.z);
 
@@ -470,9 +475,26 @@ class BlockWorldApp {
           biome,
           target
         );
+
+        this.fpsFrames++;
+        this.fpsElapsed += rawDt;
+        if (this.fpsElapsed >= 0.5) {
+          this.hud.updateFps(this.fpsFrames / this.fpsElapsed);
+          this.fpsFrames = 0;
+          this.fpsElapsed = 0;
+        }
+
+        this.engine.render(dt);
+      } else {
+        // Em menus ou pausa, reduz taxa de renderização para poupar CPU/GPU em PCs fracos
+        this.idleRenderAccumulator += rawDt;
+        if (this.idleRenderAccumulator >= 1 / 15) {
+          const idleDt = Math.min(this.idleRenderAccumulator, 0.1);
+          this.idleRenderAccumulator = 0;
+          this.engine.render(idleDt);
+        }
       }
 
-      this.engine.render();
       window.requestAnimationFrame(tick);
     };
 

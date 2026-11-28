@@ -38,9 +38,14 @@ export function worldToChunkCoords(wx: number, wz: number): { cx: number; cz: nu
 export class ChunkManager {
   public readonly generator: WorldGenerator;
   private readonly chunks: Map<string, ChunkRecord> = new Map();
+  private readonly borderCache: Map<string, Uint8Array> = new Map();
   private readonly scene: THREE.Scene | null;
   private readonly opaqueMaterial: THREE.Material | null;
   private readonly transparentMaterial: THREE.Material | null;
+  private vertexAoEnabled = true;
+  private lastCenterCx = Number.NaN;
+  private lastCenterCz = Number.NaN;
+  private lastRenderDistance = -1;
 
   constructor(
     generator: WorldGenerator,
@@ -52,6 +57,16 @@ export class ChunkManager {
     this.scene = scene;
     this.opaqueMaterial = opaqueMaterial;
     this.transparentMaterial = transparentMaterial;
+  }
+
+  setVertexAoEnabled(enabled: boolean): void {
+    if (this.vertexAoEnabled === enabled) {
+      return;
+    }
+    this.vertexAoEnabled = enabled;
+    for (const record of this.chunks.values()) {
+      record.dirtyMesh = true;
+    }
   }
 
   getLoadedChunkCount(): number {
@@ -87,6 +102,7 @@ export class ChunkManager {
           transparentMesh: null
         });
       }
+      this.borderCache.delete(key);
     }
   }
 
@@ -96,7 +112,11 @@ export class ChunkManager {
     if (existing) {
       return existing;
     }
-    const blocks = this.generator.generateChunkBlocks(cx, cz);
+    const cached = this.borderCache.get(key);
+    const blocks = cached ?? this.generator.generateChunkBlocks(cx, cz);
+    if (cached) {
+      this.borderCache.delete(key);
+    }
     const record: ChunkRecord = {
       cx,
       cz,
@@ -117,14 +137,25 @@ export class ChunkManager {
       return BlockId.AIR;
     }
     const { cx, cz, lx, lz } = worldToChunkCoords(wx, wz);
-    const existing = this.chunks.get(chunkKey(cx, cz));
-    if (!existing) {
-      const generated = this.generator.generateChunkBlocks(cx, cz);
-      const idx = y * CHUNK_SIZE_X * CHUNK_SIZE_Z + lz * CHUNK_SIZE_X + lx;
-      return generated[idx];
-    }
+    const key = chunkKey(cx, cz);
+    const existing = this.chunks.get(key);
     const idx = y * CHUNK_SIZE_X * CHUNK_SIZE_Z + lz * CHUNK_SIZE_X + lx;
-    return existing.blocks[idx];
+    if (existing) {
+      return existing.blocks[idx] ?? BlockId.AIR;
+    }
+
+    let cached = this.borderCache.get(key);
+    if (!cached) {
+      cached = this.generator.generateChunkBlocks(cx, cz);
+      if (this.borderCache.size >= 16) {
+        const oldestKey = this.borderCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.borderCache.delete(oldestKey);
+        }
+      }
+      this.borderCache.set(key, cached);
+    }
+    return cached[idx] ?? BlockId.AIR;
   }
 
   isSolidAt(wx: number, wy: number, wz: number): boolean {
@@ -167,39 +198,80 @@ export class ChunkManager {
     }
   }
 
-  updateAroundPosition(posX: number, posZ: number, renderDistance: number, maxMeshRebuildsPerFrame = 3): void {
+  updateAroundPosition(
+    posX: number,
+    posZ: number,
+    renderDistance: number,
+    maxMeshRebuildsPerFrame = 3,
+    maxChunkGensPerFrame = Number.POSITIVE_INFINITY
+  ): void {
     const center = worldToChunkCoords(posX, posZ);
-    const desiredKeys = new Set<string>();
+    const movedChunk =
+      center.cx !== this.lastCenterCx ||
+      center.cz !== this.lastCenterCz ||
+      renderDistance !== this.lastRenderDistance;
 
-    for (let dz = -renderDistance; dz <= renderDistance; dz++) {
-      for (let dx = -renderDistance; dx <= renderDistance; dx++) {
-        const cx = center.cx + dx;
-        const cz = center.cz + dz;
-        const key = chunkKey(cx, cz);
-        desiredKeys.add(key);
-        this.ensureChunk(cx, cz);
-      }
-    }
+    if (movedChunk) {
+      const desiredKeys = new Set<string>();
+      const missingCoords: Array<{ cx: number; cz: number; distSq: number }> = [];
 
-    // Descarrega chunks distantes (preservando os modificados na memória até salvar)
-    for (const [key, record] of this.chunks.entries()) {
-      if (!desiredKeys.has(key)) {
-        this.disposeChunkMesh(record);
-        if (!record.modified) {
-          this.chunks.delete(key);
+      for (let dz = -renderDistance; dz <= renderDistance; dz++) {
+        for (let dx = -renderDistance; dx <= renderDistance; dx++) {
+          const cx = center.cx + dx;
+          const cz = center.cz + dz;
+          const key = chunkKey(cx, cz);
+          desiredKeys.add(key);
+          if (!this.chunks.has(key)) {
+            missingCoords.push({ cx, cz, distSq: dx * dx + dz * dz });
+          }
         }
       }
+
+      if (missingCoords.length > 0) {
+        missingCoords.sort((a, b) => a.distSq - b.distSq);
+        const genLimit = Math.min(missingCoords.length, maxChunkGensPerFrame);
+        for (let i = 0; i < genLimit; i++) {
+          const item = missingCoords[i]!;
+          this.ensureChunk(item.cx, item.cz);
+        }
+      }
+
+      // Descarrega chunks distantes (preservando os modificados na memória até salvar)
+      for (const [key, record] of this.chunks.entries()) {
+        if (!desiredKeys.has(key)) {
+          this.disposeChunkMesh(record);
+          if (!record.modified) {
+            this.chunks.delete(key);
+          }
+        }
+      }
+
+      // Só fixa o centro quando todos os chunks desejados já tiverem sido gerados
+      if (missingCoords.length <= maxChunkGensPerFrame) {
+        this.lastCenterCx = center.cx;
+        this.lastCenterCz = center.cz;
+        this.lastRenderDistance = renderDistance;
+      }
     }
 
-    // Reconstrói malhas pendentes de forma fatiada para manter fluidez
-    let rebuilt = 0;
+    // Reconstrói malhas pendentes mais próximas do jogador primeiro
+    const dirtyCandidates: Array<{ record: ChunkRecord; distSq: number }> = [];
     for (const record of this.chunks.values()) {
-      if (record.dirtyMesh && desiredKeys.has(record.key)) {
-        this.rebuildChunkMesh(record);
-        rebuilt++;
-        if (rebuilt >= maxMeshRebuildsPerFrame) {
-          break;
-        }
+      if (!record.dirtyMesh) continue;
+      const dx = record.cx - center.cx;
+      const dz = record.cz - center.cz;
+      if (Math.abs(dx) <= renderDistance && Math.abs(dz) <= renderDistance) {
+        dirtyCandidates.push({ record, distSq: dx * dx + dz * dz });
+      }
+    }
+
+    if (dirtyCandidates.length > 0) {
+      if (dirtyCandidates.length > maxMeshRebuildsPerFrame) {
+        dirtyCandidates.sort((a, b) => a.distSq - b.distSq);
+      }
+      const rebuildLimit = Math.min(dirtyCandidates.length, maxMeshRebuildsPerFrame);
+      for (let i = 0; i < rebuildLimit; i++) {
+        this.rebuildChunkMesh(dirtyCandidates[i]!.record);
       }
     }
   }
@@ -220,7 +292,9 @@ export class ChunkManager {
       return;
     }
 
-    const built = buildChunkGeometries(record.cx, record.cz, record.blocks, this);
+    const built = buildChunkGeometries(record.cx, record.cz, record.blocks, this, {
+      enableAo: this.vertexAoEnabled
+    });
 
     if (built.opaqueGeometry) {
       const mesh = new THREE.Mesh(built.opaqueGeometry, this.opaqueMaterial);
@@ -273,5 +347,6 @@ export class ChunkManager {
       this.disposeChunkMesh(record);
     }
     this.chunks.clear();
+    this.borderCache.clear();
   }
 }

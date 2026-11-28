@@ -2,6 +2,7 @@ import { GameSettings, WorldMetadata } from '../core/gameState.js';
 import { HOTBAR_SIZE, PLACEABLE_BLOCKS, getBlockDefinition } from '../core/types.js';
 import { InventoryManager } from '../inventory/inventoryManager.js';
 import { TargetBlockHit } from '../building/blockInteraction.js';
+import { normalizeQualityPreset } from '../engine/visualPipeline.js';
 
 export type ScreenOverlay = 'none' | 'menu' | 'inventory' | 'pause' | 'settings';
 
@@ -31,6 +32,11 @@ function mustGet<T extends HTMLElement>(id: string): T {
 export class HudController {
   private readonly callbacks: HudCallbacks;
   private statusTimeout: number | null = null;
+  private lastWorldName = '';
+  private lastCoordsText = '';
+  private lastBiomeText = '';
+  private lastTargetText = '';
+  private lastFpsText = '';
 
   private readonly crosshairEl = mustGet<HTMLDivElement>('crosshair');
   private readonly hudTopEl = mustGet<HTMLDivElement>('hud-top');
@@ -40,6 +46,7 @@ export class HudController {
   private readonly hudWorldNameEl = mustGet<HTMLSpanElement>('hud-world-name');
   private readonly hudCoordsEl = mustGet<HTMLSpanElement>('hud-coords');
   private readonly hudBiomeEl = mustGet<HTMLSpanElement>('hud-biome');
+  private readonly hudFpsEl = mustGet<HTMLSpanElement>('hud-fps');
   private readonly hudTargetBlockEl = mustGet<HTMLDivElement>('hud-target-block');
   private readonly hudStatusMsgEl = mustGet<HTMLDivElement>('hud-status-msg');
 
@@ -53,6 +60,7 @@ export class HudController {
   private readonly savedWorldsListEl = mustGet<HTMLDivElement>('saved-worlds-list');
   private readonly inventoryGridEl = mustGet<HTMLDivElement>('inventory-grid');
 
+  private readonly qualitySelect = mustGet<HTMLSelectElement>('quality-select');
   private readonly renderDistanceSelect = mustGet<HTMLSelectElement>('render-distance-select');
   private readonly fovRange = mustGet<HTMLInputElement>('fov-range');
   private readonly fovValue = mustGet<HTMLSpanElement>('fov-value');
@@ -123,6 +131,7 @@ export class HudController {
 
     mustGet<HTMLButtonElement>('save-settings-btn').addEventListener('click', () => {
       const updated: GameSettings = {
+        quality: normalizeQualityPreset(this.qualitySelect.value),
         renderDistance: Number(this.renderDistanceSelect.value) || 3,
         fov: Number(this.fovRange.value) || 75,
         mouseSensitivity: Number(this.sensitivityRange.value) || 1.0,
@@ -155,6 +164,7 @@ export class HudController {
   }
 
   populateSettingsForm(settings: GameSettings): void {
+    this.qualitySelect.value = normalizeQualityPreset(settings.quality);
     this.renderDistanceSelect.value = String(settings.renderDistance);
     this.fovRange.value = String(settings.fov);
     this.fovValue.textContent = `${settings.fov}°`;
@@ -304,15 +314,37 @@ export class HudController {
     biome: string,
     target: TargetBlockHit | null
   ): void {
-    this.hudWorldNameEl.textContent = worldName;
-    this.hudCoordsEl.textContent = `X: ${x.toFixed(1)} | Y: ${y.toFixed(1)} | Z: ${z.toFixed(1)}`;
-    this.hudBiomeEl.textContent = `Bioma: ${biome}`;
+    if (worldName !== this.lastWorldName) {
+      this.lastWorldName = worldName;
+      this.hudWorldNameEl.textContent = worldName;
+    }
 
-    if (target) {
-      const def = getBlockDefinition(target.blockId);
-      this.hudTargetBlockEl.textContent = `Alvo: ${def.name} (${target.blockPos.x}, ${target.blockPos.y}, ${target.blockPos.z})`;
-    } else {
-      this.hudTargetBlockEl.textContent = 'Nenhum bloco alvo';
+    const coordsText = `X: ${x.toFixed(1)} | Y: ${y.toFixed(1)} | Z: ${z.toFixed(1)}`;
+    if (coordsText !== this.lastCoordsText) {
+      this.lastCoordsText = coordsText;
+      this.hudCoordsEl.textContent = coordsText;
+    }
+
+    const biomeText = `Bioma: ${biome}`;
+    if (biomeText !== this.lastBiomeText) {
+      this.lastBiomeText = biomeText;
+      this.hudBiomeEl.textContent = biomeText;
+    }
+
+    const targetText = target
+      ? `Alvo: ${getBlockDefinition(target.blockId).name} (${target.blockPos.x}, ${target.blockPos.y}, ${target.blockPos.z})`
+      : 'Nenhum bloco alvo';
+    if (targetText !== this.lastTargetText) {
+      this.lastTargetText = targetText;
+      this.hudTargetBlockEl.textContent = targetText;
+    }
+  }
+
+  updateFps(fps: number): void {
+    const text = `${Math.round(fps)} FPS`;
+    if (text !== this.lastFpsText) {
+      this.lastFpsText = text;
+      this.hudFpsEl.textContent = text;
     }
   }
 

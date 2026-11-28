@@ -18,6 +18,10 @@ export interface ChunkGeometries {
   transparentGeometry: THREE.BufferGeometry | null;
 }
 
+export interface BuildChunkOptions {
+  enableAo?: boolean;
+}
+
 interface FaceDef {
   dir: [number, number, number];
   faceKind: BlockFaceKind;
@@ -152,14 +156,15 @@ function blockToneVariation(wx: number, wy: number, wz: number): number {
   return 0.94 + frac * 0.12;
 }
 
+const AO_FACTORS = [1.0, 0.84, 0.68, 0.52];
+
 function vertexAoFactor(
   side1Solid: boolean,
   side2Solid: boolean,
   cornerSolid: boolean
 ): number {
   const occ = side1Solid && side2Solid ? 3 : (side1Solid ? 1 : 0) + (side2Solid ? 1 : 0) + (cornerSolid ? 1 : 0);
-  const factors = [1.0, 0.84, 0.68, 0.52];
-  return factors[occ] ?? 1.0;
+  return AO_FACTORS[occ] ?? 1.0;
 }
 
 export function computeVertexAnimKindAndWeight(
@@ -191,6 +196,44 @@ export function computeVertexAnimKindAndWeight(
   return { animKind: 0.0, animWeight: 0.0 };
 }
 
+interface CachedBlockVisual {
+  solid: boolean;
+  transparent: boolean;
+  opaqueOccluder: boolean;
+  topRgb: [number, number, number];
+  sideRgb: [number, number, number];
+  bottomRgb: [number, number, number];
+}
+
+const blockVisualCache = new Map<number, CachedBlockVisual>();
+const tempColor = new THREE.Color();
+
+function getCachedBlockVisual(blockId: number): CachedBlockVisual {
+  let cached = blockVisualCache.get(blockId);
+  if (cached) {
+    return cached;
+  }
+  const def = getBlockDefinition(blockId);
+  const transparent = isBlockTransparent(blockId);
+  tempColor.set(def.colors.top);
+  const topRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
+  tempColor.set(def.colors.side);
+  const sideRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
+  tempColor.set(def.colors.bottom);
+  const bottomRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
+
+  cached = {
+    solid: def.solid,
+    transparent,
+    opaqueOccluder: blockId !== BlockId.AIR && !transparent && def.solid,
+    topRgb,
+    sideRgb,
+    bottomRgb
+  };
+  blockVisualCache.set(blockId, cached);
+  return cached;
+}
+
 function toBufferGeometry(buffers: MeshBuffers): THREE.BufferGeometry | null {
   if (buffers.positions.length === 0 || buffers.indices.length === 0) {
     return null;
@@ -212,114 +255,121 @@ export function buildChunkGeometries(
   cx: number,
   cz: number,
   blocks: Uint8Array,
-  worldLookup: WorldBlockLookup
+  worldLookup: WorldBlockLookup,
+  options?: BuildChunkOptions
 ): ChunkGeometries {
+  const enableAo = options?.enableAo ?? true;
   const opaque = createBuffers();
   const transparent = createBuffers();
-  const faceColor = new THREE.Color();
 
   const baseX = cx * CHUNK_SIZE_X;
   const baseZ = cz * CHUNK_SIZE_Z;
+  const layerSize = CHUNK_SIZE_X * CHUNK_SIZE_Z;
 
   const getLocalOrWorld = (lx: number, wy: number, lz: number): number => {
     if (wy < 0 || wy >= WORLD_HEIGHT) {
       return BlockId.AIR;
     }
     if (lx >= 0 && lx < CHUNK_SIZE_X && lz >= 0 && lz < CHUNK_SIZE_Z) {
-      const idx = wy * CHUNK_SIZE_X * CHUNK_SIZE_Z + lz * CHUNK_SIZE_X + lx;
-      return blocks[idx] ?? BlockId.AIR;
+      return blocks[wy * layerSize + lz * CHUNK_SIZE_X + lx] ?? BlockId.AIR;
     }
     return worldLookup.getBlockAt(baseX + lx, wy, baseZ + lz);
   };
 
   for (let wy = 0; wy < WORLD_HEIGHT; wy++) {
+    const yOffset = wy * layerSize;
     for (let lz = 0; lz < CHUNK_SIZE_Z; lz++) {
+      const zOffset = yOffset + lz * CHUNK_SIZE_X;
       for (let lx = 0; lx < CHUNK_SIZE_X; lx++) {
-        const blockId = getLocalOrWorld(lx, wy, lz);
+        const blockId = blocks[zOffset + lx] ?? BlockId.AIR;
         if (blockId === BlockId.AIR) {
           continue;
         }
 
-        const def = getBlockDefinition(blockId);
-        const isTrans = isBlockTransparent(blockId);
+        const vis = getCachedBlockVisual(blockId);
+        const isTrans = vis.transparent;
         const target = isTrans ? transparent : opaque;
         const tone = blockToneVariation(baseX + lx, wy, baseZ + lz);
 
-        for (const face of FACE_DEFS) {
-          const [dx, dy, dz] = face.dir;
+        for (let f = 0; f < FACE_DEFS.length; f++) {
+          const face = FACE_DEFS[f]!;
+          const dx = face.dir[0];
+          const dy = face.dir[1];
+          const dz = face.dir[2];
           const neighborId = getLocalOrWorld(lx + dx, wy + dy, lz + dz);
 
-          if (neighborId === BlockId.AIR) {
-            // render face
-          } else if (isTrans) {
-            if (neighborId === blockId) {
+          if (neighborId !== BlockId.AIR) {
+            if (isTrans && neighborId === blockId) {
               continue;
             }
-            if (!isBlockTransparent(neighborId) && getBlockDefinition(neighborId).solid) {
-              continue;
-            }
-          } else {
-            if (!isBlockTransparent(neighborId) && getBlockDefinition(neighborId).solid) {
+            if (getCachedBlockVisual(neighborId).opaqueOccluder) {
               continue;
             }
           }
 
           const uvRect = getBlockFaceUvRect(blockId, face.faceKind);
-          const cornerUvs: ReadonlyArray<[number, number]> = [
-            [uvRect.u0, uvRect.v0],
-            [uvRect.u1, uvRect.v0],
-            [uvRect.u1, uvRect.v1],
-            [uvRect.u0, uvRect.v1]
-          ];
-
-          const faceHex =
+          const rgb =
             face.faceKind === 'top'
-              ? def.colors.top
+              ? vis.topRgb
               : face.faceKind === 'bottom'
-                ? def.colors.bottom
-                : def.colors.side;
-          faceColor.set(faceHex);
+                ? vis.bottomRgb
+                : vis.sideRgb;
 
           const baseVertexIndex = target.positions.length / 3;
-          const faceAo: number[] = [];
+          let ao0 = 1.0;
+          let ao1 = 1.0;
+          let ao2 = 1.0;
+          let ao3 = 1.0;
+
+          const isWater = blockId === BlockId.WATER;
+          const isLeaves = blockId === BlockId.LEAVES;
+          const animKind = isWater ? 1.0 : isLeaves ? 2.0 : 0.0;
 
           for (let c = 0; c < 4; c++) {
-            const corner = face.corners[c] ?? [0, 0, 0];
-            const [cxOff, cyOff, czOff] = corner;
-            const wx = baseX + lx + cxOff;
-            const wyPos = wy + cyOff;
-            const wz = baseZ + lz + czOff;
+            const corner = face.corners[c]!;
+            const cxOff = corner[0];
+            const cyOff = corner[1];
+            const czOff = corner[2];
 
-            target.positions.push(wx, wyPos, wz);
+            target.positions.push(baseX + lx + cxOff, wy + cyOff, baseZ + lz + czOff);
             target.normals.push(dx, dy, dz);
 
-            const uv = cornerUvs[c] ?? [0, 0];
-            target.uvs.push(uv[0], uv[1]);
+            if (c === 0) target.uvs.push(uvRect.u0, uvRect.v0);
+            else if (c === 1) target.uvs.push(uvRect.u1, uvRect.v0);
+            else if (c === 2) target.uvs.push(uvRect.u1, uvRect.v1);
+            else target.uvs.push(uvRect.u0, uvRect.v1);
 
-            const aoGroup = face.aoOffsets[c] ?? [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-            const s1Id = getLocalOrWorld(lx + aoGroup[0][0], wy + aoGroup[0][1], lz + aoGroup[0][2]);
-            const s2Id = getLocalOrWorld(lx + aoGroup[1][0], wy + aoGroup[1][1], lz + aoGroup[1][2]);
-            const crId = getLocalOrWorld(lx + aoGroup[2][0], wy + aoGroup[2][1], lz + aoGroup[2][2]);
+            let ao = 1.0;
+            if (enableAo && !isTrans) {
+              const aoGroup = face.aoOffsets[c]!;
+              const s1Id = getLocalOrWorld(lx + aoGroup[0]![0], wy + aoGroup[0]![1], lz + aoGroup[0]![2]);
+              const s2Id = getLocalOrWorld(lx + aoGroup[1]![0], wy + aoGroup[1]![1], lz + aoGroup[1]![2]);
+              const crId = getLocalOrWorld(lx + aoGroup[2]![0], wy + aoGroup[2]![1], lz + aoGroup[2]![2]);
 
-            const s1Solid = s1Id !== BlockId.AIR && !isBlockTransparent(s1Id) && getBlockDefinition(s1Id).solid;
-            const s2Solid = s2Id !== BlockId.AIR && !isBlockTransparent(s2Id) && getBlockDefinition(s2Id).solid;
-            const crSolid = crId !== BlockId.AIR && !isBlockTransparent(crId) && getBlockDefinition(crId).solid;
+              const s1Solid = s1Id !== BlockId.AIR && getCachedBlockVisual(s1Id).opaqueOccluder;
+              const s2Solid = s2Id !== BlockId.AIR && getCachedBlockVisual(s2Id).opaqueOccluder;
+              const crSolid = crId !== BlockId.AIR && getCachedBlockVisual(crId).opaqueOccluder;
+              ao = vertexAoFactor(s1Solid, s2Solid, crSolid);
+            }
 
-            const ao = isTrans ? 1.0 : vertexAoFactor(s1Solid, s2Solid, crSolid);
-            faceAo.push(ao);
+            if (c === 0) ao0 = ao;
+            else if (c === 1) ao1 = ao;
+            else if (c === 2) ao2 = ao;
+            else ao3 = ao;
 
             const shade = ao * tone;
-            target.colors.push(faceColor.r * shade, faceColor.g * shade, faceColor.b * shade);
+            target.colors.push(rgb[0] * shade, rgb[1] * shade, rgb[2] * shade);
 
-            const animMeta = computeVertexAnimKindAndWeight(blockId, face.faceKind, cyOff);
-            target.animKinds.push(animMeta.animKind);
-            target.animWeights.push(animMeta.animWeight);
+            let animWeight = 0.0;
+            if (isWater) {
+              if (face.faceKind === 'top') animWeight = 1.0;
+              else if (face.faceKind === 'side') animWeight = cyOff > 0.5 ? 1.0 : 0.0;
+            } else if (isLeaves) {
+              animWeight = cyOff < 0 ? 0 : cyOff > 1 ? 1 : cyOff;
+            }
+            target.animKinds.push(animKind);
+            target.animWeights.push(animWeight);
           }
-
-          const ao0 = faceAo[0] ?? 1;
-          const ao1 = faceAo[1] ?? 1;
-          const ao2 = faceAo[2] ?? 1;
-          const ao3 = faceAo[3] ?? 1;
 
           if (ao0 + ao2 >= ao1 + ao3) {
             target.indices.push(

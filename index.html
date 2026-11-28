@@ -25,6 +25,7 @@
           <span id="hud-world-name">Mundo</span>
           <span id="hud-coords">X: 0 | Y: 0 | Z: 0</span>
           <span id="hud-biome">Planície</span>
+          <span id="hud-fps">60 FPS</span>
         </div>
         <div id="hud-target-block" class="hud-badge subtle">Nenhum bloco alvo</div>
         <div id="hud-status-msg" class="hud-toast hidden"></div>
@@ -114,8 +115,19 @@
 
           <div class="settings-grid">
             <div class="field-group">
+              <label for="quality-select">Qualidade Gráfica</label>
+              <select id="quality-select">
+                <option value="eco">Ultra Leve (PC Muito Fraco)</option>
+                <option value="performance">Desempenho (Sem Sombras)</option>
+                <option value="balanced">Equilibrado (Padrão)</option>
+                <option value="ultra">Ultra (Máxima Qualidade)</option>
+              </select>
+            </div>
+
+            <div class="field-group">
               <label for="render-distance-select">Distância de Renderização (Chunks)</label>
               <select id="render-distance-select">
+                <option value="1">1 chunk (PC Muito Fraco)</option>
                 <option value="2">2 chunks (Leve / Baixo hardware)</option>
                 <option value="3">3 chunks (Equilibrado)</option>
                 <option value="4">4 chunks (Amplo)</option>
