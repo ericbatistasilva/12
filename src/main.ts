@@ -1,8 +1,17 @@
 import { GameSettings, SavedWorldData, WorldMetadata } from './core/gameState.js';
-import { HOTBAR_SIZE } from './core/types.js';
+import {
+  BlockId,
+  CRAFTING_RECIPES,
+  HOTBAR_SIZE,
+  getBlockDefinition,
+  getItemAttackDamage,
+  getMiningDurationSeconds,
+  isItemFood
+} from './core/types.js';
 import { GameEngine } from './engine/gameEngine.js';
 import { WorldGenerator } from './world/worldGenerator.js';
 import { ChunkManager } from './world/chunkManager.js';
+import { MobManager } from './world/mobManager.js';
 import { PlayerController } from './player/playerController.js';
 import {
   TargetBlockHit,
@@ -14,6 +23,7 @@ import { InventoryManager } from './inventory/inventoryManager.js';
 import { WORLD_SAVE_VERSION, WorldStorage } from './persistence/worldStorage.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { HudController, ScreenOverlay } from './ui/hudController.js';
+import { GameMode, SurvivalSystem } from './survival/survivalSystem.js';
 
 class BlockWorldApp {
   private readonly storage = new WorldStorage();
@@ -28,9 +38,15 @@ class BlockWorldApp {
   private currentMeta: WorldMetadata | null = null;
   private generator: WorldGenerator | null = null;
   private chunks: ChunkManager | null = null;
+  private mobs: MobManager | null = null;
+  private survival: SurvivalSystem | null = null;
   private player: PlayerController | null = null;
   private inventory: InventoryManager;
   private currentTarget: TargetBlockHit | null = null;
+
+  private isMiningHeld = false;
+  private miningBlockKey = '';
+  private miningElapsed = 0;
 
   private lastFrameTime = 0;
   private stepAccumulator = 0;
@@ -51,9 +67,9 @@ class BlockWorldApp {
     this.inventory = new InventoryManager();
 
     this.hud = new HudController({
-      onStartNewWorld: (name, seed) => {
+      onStartNewWorld: (name, seed, mode) => {
         this.sound.playClick();
-        this.startNewWorld(name, seed);
+        this.startNewWorld(name, seed, mode);
       },
       onLoadWorld: (worldId) => {
         this.sound.playClick();
@@ -75,6 +91,16 @@ class BlockWorldApp {
         this.inventory.assignBlockToSelectedHotbar(blockId);
         this.hud.renderHotbar(this.inventory);
         this.hud.renderInventoryModal(this.inventory);
+      },
+      onCraftRecipe: (recipeId) => {
+        const recipe = CRAFTING_RECIPES.find((r) => r.id === recipeId);
+        if (!recipe) return;
+        if (this.inventory.craftRecipe(recipe)) {
+          this.sound.playPlace();
+          this.hud.renderHotbar(this.inventory);
+          this.hud.renderInventoryModal(this.inventory);
+          this.hud.showToast(`Fabricado: ${recipe.name}`);
+        }
       },
       onCloseInventory: () => {
         this.sound.playClick();
@@ -135,6 +161,31 @@ class BlockWorldApp {
     this.startLoop();
   }
 
+  private resetMining(): void {
+    this.isMiningHeld = false;
+    this.miningBlockKey = '';
+    this.miningElapsed = 0;
+    this.hud.updateMiningProgress(0);
+  }
+
+  private tryEatSelectedFood(): boolean {
+    if (!this.survival || this.survival.mode !== 'survival') return false;
+    const selectedId = this.inventory.getSelectedBlockId();
+    if (!isItemFood(selectedId) || this.inventory.getCount(selectedId) <= 0) {
+      return false;
+    }
+    const def = getBlockDefinition(selectedId);
+    if (this.survival.eatFood(def.foodHunger ?? 4, def.foodHealth ?? 2)) {
+      this.inventory.consumeItem(selectedId, 1);
+      this.sound.playClick();
+      this.hud.renderHotbar(this.inventory);
+      this.hud.showToast(`Comeu ${def.name} (+${def.foodHunger ?? 4} fome)`);
+      return true;
+    }
+    this.hud.showToast('Você já está com vida e fome cheias.');
+    return true;
+  }
+
   private bindWindowEvents(): void {
     window.addEventListener('resize', () => {
       this.engine.resize(window.innerWidth, window.innerHeight);
@@ -163,6 +214,12 @@ class BlockWorldApp {
       }
 
       if (this.activeScreen === 'none' && this.player) {
+        if (e.code === 'KeyT') {
+          const state = this.engine.advanceTimeHours(3);
+          this.hud.showToast(`Hora: ${state.clockLabel} • ${state.period} (${state.moonPhase.name})`, 2200);
+          return;
+        }
+
         if (e.code === 'Space' && this.player.grounded) {
           this.sound.playJump();
         }
@@ -183,6 +240,12 @@ class BlockWorldApp {
 
     window.addEventListener('keyup', (e) => {
       this.player?.handleKeyUp(e.code);
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this.resetMining();
+      }
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -211,16 +274,51 @@ class BlockWorldApp {
         return;
       }
 
-      if (!this.chunks || !this.player) return;
+      if (!this.chunks || !this.player || !this.survival) return;
 
       if (e.button === 0) {
-        const res = mineTargetedBlock(this.currentTarget, this.chunks, this.inventory);
-        if (res.ok) {
-          this.sound.playMine();
-          this.chunks.rebuildAllDirtyMeshes();
-          this.hud.renderHotbar(this.inventory);
+        // 1. Verifica ataque em mob primeiro
+        if (this.mobs) {
+          const dmg = getItemAttackDamage(this.inventory.getSelectedBlockId());
+          const mobHit = this.mobs.hitMobFromRay(
+            this.player.getEyePosition(),
+            this.player.getLookDirection(),
+            4.2,
+            dmg
+          );
+          if (mobHit.hit && mobHit.mob) {
+            this.sound.playMine();
+            if (mobHit.killed) {
+              if (mobHit.dropId && mobHit.dropCount) {
+                this.inventory.addItem(mobHit.dropId, mobHit.dropCount);
+                this.hud.renderHotbar(this.inventory);
+                this.hud.showToast(
+                  `${mobHit.mob.name} derrotado! +${mobHit.dropCount} ${getBlockDefinition(mobHit.dropId).name}`
+                );
+              }
+            } else {
+              this.hud.showToast(`${mobHit.mob.name} (${Math.max(0, mobHit.mob.health)}/${mobHit.mob.maxHealth} HP)`, 900);
+            }
+            return;
+          }
+        }
+
+        // 2. No modo Criativo quebra instantaneamente; no Sobrevivência inicia mineração progressiva
+        if (this.survival.mode === 'creative') {
+          const res = mineTargetedBlock(this.currentTarget, this.chunks, this.inventory, false);
+          if (res.ok) {
+            this.sound.playMine();
+            this.chunks.rebuildAllDirtyMeshes();
+            this.hud.renderHotbar(this.inventory);
+          }
+        } else {
+          this.isMiningHeld = true;
+          this.miningElapsed = 0;
         }
       } else if (e.button === 2) {
+        if (this.tryEatSelectedFood()) {
+          return;
+        }
         const res = placeBlockAtTarget(
           this.currentTarget,
           this.player.position,
@@ -245,6 +343,7 @@ class BlockWorldApp {
       const locked = document.pointerLockElement === this.engine.canvas;
       this.player?.setPointerLocked(locked);
       if (!locked && this.isInWorld() && this.activeScreen === 'none') {
+        this.resetMining();
         this.setOverlay('pause');
       }
     });
@@ -257,6 +356,7 @@ class BlockWorldApp {
   private setOverlay(screen: ScreenOverlay): void {
     this.activeScreen = screen;
     if (screen !== 'none') {
+      this.resetMining();
       this.player?.resetInputs();
       this.exitPointerLock();
     }
@@ -297,16 +397,21 @@ class BlockWorldApp {
   }
 
   private teardownWorld(): void {
+    this.resetMining();
     this.chunks?.disposeAll();
+    this.mobs?.disposeAll();
     this.chunks = null;
+    this.mobs = null;
+    this.survival = null;
     this.generator = null;
     this.player = null;
     this.currentMeta = null;
     this.currentTarget = null;
     this.engine.updateTargetHighlight(null);
+    this.engine.updateHeldTorchLight(0, 0, 0, false);
   }
 
-  private startNewWorld(name: string, seed: string): void {
+  private startNewWorld(name: string, seed: string, mode: GameMode): void {
     this.teardownWorld();
 
     const gen = new WorldGenerator(seed);
@@ -321,7 +426,12 @@ class BlockWorldApp {
       updatedAt: now,
       playerPosition: spawn,
       yaw: 0,
-      pitch: 0
+      pitch: 0,
+      gameMode: mode,
+      dayTime: 0.32,
+      dayCount: 1,
+      health: 20,
+      hunger: 20
     };
 
     const chunkMgr = new ChunkManager(
@@ -338,14 +448,18 @@ class BlockWorldApp {
     this.inventory = new InventoryManager();
     this.generator = gen;
     this.chunks = chunkMgr;
+    this.mobs = new MobManager(this.engine.scene);
+    this.survival = new SurvivalSystem(mode, 20, 20);
     this.player = playerCtrl;
     this.currentMeta = meta;
+    this.engine.setDayNightState(0.32, 1);
 
     chunkMgr.updateAroundPosition(spawn.x, spawn.z, this.settings.renderDistance, 25);
     this.hud.renderHotbar(this.inventory);
+    this.hud.updateSurvivalHud(this.survival.getSnapshot());
     this.setOverlay('none');
     this.requestPointerLock();
-    this.hud.showToast(`Mundo "${meta.name}" criado!`);
+    this.hud.showToast(`Mundo "${meta.name}" criado (${mode === 'survival' ? 'Sobrevivência' : 'Criativo'})!`);
   }
 
   private loadSavedWorld(worldId: string): void {
@@ -374,6 +488,8 @@ class BlockWorldApp {
     );
     playerCtrl.setSensitivity(this.settings.mouseSensitivity);
 
+    const mode: GameMode = saved.meta.gameMode === 'creative' ? 'creative' : 'survival';
+
     this.inventory = new InventoryManager(
       saved.inventory,
       saved.hotbarBlockIds,
@@ -381,8 +497,11 @@ class BlockWorldApp {
     );
     this.generator = gen;
     this.chunks = chunkMgr;
+    this.mobs = new MobManager(this.engine.scene);
+    this.survival = new SurvivalSystem(mode, saved.meta.health ?? 20, saved.meta.hunger ?? 20);
     this.player = playerCtrl;
-    this.currentMeta = { ...saved.meta };
+    this.currentMeta = { ...saved.meta, gameMode: mode };
+    this.engine.setDayNightState(saved.meta.dayTime ?? 0.32, saved.meta.dayCount ?? 1);
 
     chunkMgr.updateAroundPosition(
       saved.meta.playerPosition.x,
@@ -391,6 +510,7 @@ class BlockWorldApp {
       25
     );
     this.hud.renderHotbar(this.inventory);
+    this.hud.updateSurvivalHud(this.survival.getSnapshot());
     this.setOverlay('none');
     this.requestPointerLock();
     this.hud.showToast(`Mundo "${saved.meta.name}" carregado.`);
@@ -399,10 +519,18 @@ class BlockWorldApp {
   private saveCurrentWorld(): void {
     if (!this.currentMeta || !this.chunks || !this.player) return;
 
+    const dn = this.engine.dayNight.getState();
     this.currentMeta.updatedAt = new Date().toISOString();
     this.currentMeta.playerPosition = { ...this.player.position };
     this.currentMeta.yaw = this.player.yaw;
     this.currentMeta.pitch = this.player.pitch;
+    this.currentMeta.dayTime = dn.dayTime;
+    this.currentMeta.dayCount = dn.dayCount;
+    if (this.survival) {
+      this.currentMeta.gameMode = this.survival.mode;
+      this.currentMeta.health = this.survival.health;
+      this.currentMeta.hunger = this.survival.hunger;
+    }
 
     const invSerialized = this.inventory.serialize();
     const payload: SavedWorldData = {
@@ -429,7 +557,16 @@ class BlockWorldApp {
       const dt = Math.min(rawDt, 0.05);
       this.lastFrameTime = now;
 
-      if (this.activeScreen === 'none' && this.isInWorld() && this.player && this.chunks && this.generator && this.currentMeta) {
+      if (
+        this.activeScreen === 'none' &&
+        this.isInWorld() &&
+        this.player &&
+        this.chunks &&
+        this.generator &&
+        this.currentMeta &&
+        this.survival &&
+        this.mobs
+      ) {
         const prevPos = { ...this.player.position };
         this.player.update(dt, this.chunks, this.engine.camera);
 
@@ -453,8 +590,53 @@ class BlockWorldApp {
           profile.maxMeshRebuildsPerFrame,
           profile.maxChunkGensPerFrame
         );
-        this.engine.syncSunWithPlayer(this.player.position.x, this.player.position.z);
 
+        // Ciclo dia/noite, pôr do sol e fases da lua
+        const dn = this.engine.updateDayNight(dt);
+        this.engine.syncSunWithPlayer(this.player.position.x, this.player.position.z);
+        this.engine.updateHeldTorchLight(
+          this.player.position.x,
+          this.player.position.y,
+          this.player.position.z,
+          this.inventory.getSelectedBlockId() === BlockId.TORCH
+        );
+
+        // Mobs no mundo (passivos de dia, zumbis à noite)
+        const mobTick = this.mobs.update(dt, this.player.position, this.chunks, dn.isNight, profile.maxMobs);
+        if (mobTick.playerDamage > 0) {
+          const hitRes = this.survival.applyDamage(mobTick.playerDamage);
+          if (hitRes.tookDamage) {
+            this.hud.showToast(`Atacado por ${mobTick.attackerName ?? 'Mob'}!`, 1200);
+          }
+        }
+
+        // Sobrevivência (fome, queda, afogamento, regeneração e respawn)
+        const headBlock = this.chunks.getBlockAt(
+          Math.floor(this.player.position.x),
+          Math.floor(this.player.position.y + 1.5),
+          Math.floor(this.player.position.z)
+        );
+        const survRes = this.survival.update(
+          dt,
+          this.player.position,
+          this.player.grounded,
+          headBlock === BlockId.WATER,
+          movedDist,
+          movedDist > 0.12
+        );
+        if (survRes.tookDamage && survRes.reason) {
+          this.hud.showToast(`Dano: ${survRes.reason} (-${survRes.damageAmount})`, 1300);
+        }
+        if (this.survival.isDead) {
+          const respawnPos = this.generator.findSafeSpawn(0, 0);
+          this.player.position = { ...respawnPos };
+          this.player.velocity = { x: 0, y: 0, z: 0 };
+          this.survival.respawn();
+          this.hud.showToast('Você morreu! Renascendo no ponto inicial...', 2800);
+        }
+        this.hud.updateSurvivalHud(this.survival.getSnapshot());
+
+        // Raycast de bloco e mineração progressiva
         const target = raycastBlocks(
           this.player.getEyePosition(),
           this.player.getLookDirection(),
@@ -462,6 +644,36 @@ class BlockWorldApp {
         );
         this.currentTarget = target;
         this.engine.updateTargetHighlight(target);
+
+        if (this.isMiningHeld && this.survival.mode === 'survival' && target) {
+          const key = `${target.blockPos.x},${target.blockPos.y},${target.blockPos.z}`;
+          if (key !== this.miningBlockKey) {
+            this.miningBlockKey = key;
+            this.miningElapsed = 0;
+          }
+          const duration = getMiningDurationSeconds(target.blockId, this.inventory.getSelectedBlockId());
+          this.miningElapsed += dt;
+          const ratio = Math.min(1, this.miningElapsed / duration);
+          this.hud.updateMiningProgress(ratio);
+          if (this.miningElapsed >= duration) {
+            this.miningElapsed = 0;
+            this.miningBlockKey = '';
+            this.hud.updateMiningProgress(0);
+            const res = mineTargetedBlock(target, this.chunks, this.inventory, true);
+            if (res.ok) {
+              this.sound.playMine();
+              this.chunks.rebuildAllDirtyMeshes();
+              this.hud.renderHotbar(this.inventory);
+              if (res.reason) {
+                this.hud.showToast(res.reason, 2200);
+              }
+            }
+          }
+        } else if (!this.isMiningHeld || !target) {
+          this.miningBlockKey = '';
+          this.miningElapsed = 0;
+          this.hud.updateMiningProgress(0);
+        }
 
         const biome = this.generator.getBiomeAt(
           Math.floor(this.player.position.x),
@@ -474,6 +686,9 @@ class BlockWorldApp {
           this.player.position.z,
           biome,
           target
+        );
+        this.hud.updateTimeTelemetry(
+          `Dia ${dn.dayCount} • ${dn.clockLabel} • ${dn.period} • ${dn.moonPhase.name}`
         );
 
         this.fpsFrames++;

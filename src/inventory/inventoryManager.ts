@@ -1,5 +1,6 @@
 import {
   BlockId,
+  CraftingRecipe,
   HOTBAR_SIZE,
   PLACEABLE_BLOCKS,
   getBlockDefinition
@@ -25,9 +26,19 @@ export class InventoryManager {
     if (initialHotbar && initialHotbar.length === HOTBAR_SIZE) {
       this.hotbarBlockIds = [...initialHotbar];
     } else {
-      this.hotbarBlockIds = PLACEABLE_BLOCKS.slice(0, HOTBAR_SIZE);
+      this.hotbarBlockIds = [
+        BlockId.WOOD_PICKAXE,
+        BlockId.WOOD_AXE,
+        BlockId.WOOD_SWORD,
+        BlockId.TORCH,
+        BlockId.APPLE,
+        BlockId.DIRT,
+        BlockId.COBBLESTONE,
+        BlockId.PLANKS,
+        BlockId.GLASS
+      ].slice(0, HOTBAR_SIZE);
       while (this.hotbarBlockIds.length < HOTBAR_SIZE) {
-        this.hotbarBlockIds.push(BlockId.DIRT);
+        this.hotbarBlockIds.push(PLACEABLE_BLOCKS[0] ?? BlockId.DIRT);
       }
     }
 
@@ -36,18 +47,19 @@ export class InventoryManager {
 
   resetDefaultInventory(): void {
     this.slots = [
-      { blockId: BlockId.GRASS, count: 24 },
-      { blockId: BlockId.DIRT, count: 32 },
-      { blockId: BlockId.STONE, count: 24 },
-      { blockId: BlockId.COBBLESTONE, count: 20 },
-      { blockId: BlockId.SAND, count: 20 },
-      { blockId: BlockId.WOOD, count: 16 },
-      { blockId: BlockId.PLANKS, count: 32 },
-      { blockId: BlockId.GLASS, count: 16 },
-      { blockId: BlockId.FLOWER, count: 10 },
-      { blockId: BlockId.LEAVES, count: 12 },
-      { blockId: BlockId.WATER, count: 8 },
-      { blockId: BlockId.TALL_GRASS, count: 8 }
+      { blockId: BlockId.WOOD_PICKAXE, count: 1 },
+      { blockId: BlockId.WOOD_AXE, count: 1 },
+      { blockId: BlockId.WOOD_SWORD, count: 1 },
+      { blockId: BlockId.TORCH, count: 6 },
+      { blockId: BlockId.APPLE, count: 4 },
+      { blockId: BlockId.GRASS, count: 16 },
+      { blockId: BlockId.DIRT, count: 24 },
+      { blockId: BlockId.COBBLESTONE, count: 16 },
+      { blockId: BlockId.WOOD, count: 12 },
+      { blockId: BlockId.PLANKS, count: 24 },
+      { blockId: BlockId.SAND, count: 16 },
+      { blockId: BlockId.GLASS, count: 12 },
+      { blockId: BlockId.COAL_ORE, count: 4 }
     ];
   }
 
@@ -95,6 +107,21 @@ export class InventoryManager {
       return false;
     }
     existing.count -= amount;
+    return true;
+  }
+
+  canCraft(recipe: CraftingRecipe): boolean {
+    return recipe.ingredients.every((ing) => this.getCount(ing.blockId) >= ing.count);
+  }
+
+  craftRecipe(recipe: CraftingRecipe): boolean {
+    if (!this.canCraft(recipe)) {
+      return false;
+    }
+    for (const ing of recipe.ingredients) {
+      this.consumeItem(ing.blockId, ing.count);
+    }
+    this.addItem(recipe.outputId, recipe.outputCount);
     return true;
   }
 

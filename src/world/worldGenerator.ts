@@ -75,6 +75,18 @@ export class WorldGenerator {
     return tunnelStrength < 0.155;
   }
 
+  private pickUndergroundOre(wx: number, y: number, wz: number): number {
+    let h = (this.numericSeed ^ Math.imul(wx, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(wz, 2147483647)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    const roll = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+
+    if (y <= 8 && roll < 0.012) return BlockId.DIAMOND_ORE;
+    if (y <= 14 && roll < 0.028) return BlockId.GOLD_ORE;
+    if (y <= 22 && roll < 0.062) return BlockId.IRON_ORE;
+    if (y <= 34 && roll < 0.115) return BlockId.COAL_ORE;
+    return BlockId.STONE;
+  }
+
   generateChunkBlocks(cx: number, cz: number): Uint8Array {
     const blocks = new Uint8Array(CHUNK_SIZE_X * WORLD_HEIGHT * CHUNK_SIZE_Z);
     const baseX = cx * CHUNK_SIZE_X;
@@ -101,12 +113,12 @@ export class WorldGenerator {
           if (y === 0) {
             blockId = BlockId.STONE;
           } else if (y < sample.height - 3) {
-            blockId = BlockId.STONE;
+            blockId = this.pickUndergroundOre(wx, y, wz);
           } else if (y < sample.height) {
             if (sample.biome === 'Costa / Praia' || sample.height <= SEA_LEVEL + 1) {
               blockId = BlockId.SAND;
             } else if (sample.biome === 'Montanhas' && y > SEA_LEVEL + 11) {
-              blockId = BlockId.STONE;
+              blockId = this.pickUndergroundOre(wx, y, wz);
             } else {
               blockId = BlockId.DIRT;
             }

@@ -25,6 +25,7 @@ export interface BuildChunkOptions {
 interface FaceDef {
   dir: [number, number, number];
   faceKind: BlockFaceKind;
+  dirShade: number;
   corners: ReadonlyArray<[number, number, number]>;
   aoOffsets: ReadonlyArray<ReadonlyArray<[number, number, number]>>;
 }
@@ -33,6 +34,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [1, 0, 0],
     faceKind: 'side',
+    dirShade: 0.9,
     corners: [
       [1, 0, 1],
       [1, 0, 0],
@@ -49,6 +51,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [-1, 0, 0],
     faceKind: 'side',
+    dirShade: 0.84,
     corners: [
       [0, 0, 0],
       [0, 0, 1],
@@ -65,6 +68,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [0, 1, 0],
     faceKind: 'top',
+    dirShade: 1.0,
     corners: [
       [0, 1, 1],
       [1, 1, 1],
@@ -81,6 +85,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [0, -1, 0],
     faceKind: 'bottom',
+    dirShade: 0.72,
     corners: [
       [0, 0, 0],
       [1, 0, 0],
@@ -97,6 +102,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [0, 0, 1],
     faceKind: 'side',
+    dirShade: 0.93,
     corners: [
       [0, 0, 1],
       [1, 0, 1],
@@ -113,6 +119,7 @@ const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [0, 0, -1],
     faceKind: 'side',
+    dirShade: 0.86,
     corners: [
       [1, 0, 0],
       [0, 0, 0],
@@ -153,10 +160,10 @@ function createBuffers(): MeshBuffers {
 function blockToneVariation(wx: number, wy: number, wz: number): number {
   const h = Math.sin(wx * 12.9898 + wy * 78.233 + wz * 37.719) * 43758.5453;
   const frac = h - Math.floor(h);
-  return 0.94 + frac * 0.12;
+  return 0.95 + frac * 0.1;
 }
 
-const AO_FACTORS = [1.0, 0.84, 0.68, 0.52];
+const AO_FACTORS = [1.0, 0.85, 0.7, 0.56];
 
 function vertexAoFactor(
   side1Solid: boolean,
@@ -200,13 +207,9 @@ interface CachedBlockVisual {
   solid: boolean;
   transparent: boolean;
   opaqueOccluder: boolean;
-  topRgb: [number, number, number];
-  sideRgb: [number, number, number];
-  bottomRgb: [number, number, number];
 }
 
 const blockVisualCache = new Map<number, CachedBlockVisual>();
-const tempColor = new THREE.Color();
 
 function getCachedBlockVisual(blockId: number): CachedBlockVisual {
   let cached = blockVisualCache.get(blockId);
@@ -215,20 +218,10 @@ function getCachedBlockVisual(blockId: number): CachedBlockVisual {
   }
   const def = getBlockDefinition(blockId);
   const transparent = isBlockTransparent(blockId);
-  tempColor.set(def.colors.top);
-  const topRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
-  tempColor.set(def.colors.side);
-  const sideRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
-  tempColor.set(def.colors.bottom);
-  const bottomRgb: [number, number, number] = [tempColor.r, tempColor.g, tempColor.b];
-
   cached = {
     solid: def.solid,
     transparent,
-    opaqueOccluder: blockId !== BlockId.AIR && !transparent && def.solid,
-    topRgb,
-    sideRgb,
-    bottomRgb
+    opaqueOccluder: blockId !== BlockId.AIR && !transparent && def.solid
   };
   blockVisualCache.set(blockId, cached);
   return cached;
@@ -308,13 +301,6 @@ export function buildChunkGeometries(
           }
 
           const uvRect = getBlockFaceUvRect(blockId, face.faceKind);
-          const rgb =
-            face.faceKind === 'top'
-              ? vis.topRgb
-              : face.faceKind === 'bottom'
-                ? vis.bottomRgb
-                : vis.sideRgb;
-
           const baseVertexIndex = target.positions.length / 3;
           let ao0 = 1.0;
           let ao1 = 1.0;
@@ -357,8 +343,9 @@ export function buildChunkGeometries(
             else if (c === 2) ao2 = ao;
             else ao3 = ao;
 
-            const shade = ao * tone;
-            target.colors.push(rgb[0] * shade, rgb[1] * shade, rgb[2] * shade);
+            // A cor RGB ja vem do atlas procedural; vertex color aplica apenas AO + variacao + sombreamento direcional
+            const shade = ao * tone * face.dirShade;
+            target.colors.push(shade, shade, shade);
 
             let animWeight = 0.0;
             if (isWater) {

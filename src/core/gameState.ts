@@ -1,4 +1,5 @@
 import type { QualityPreset } from '../engine/visualPipeline.js';
+import type { GameMode } from '../survival/survivalSystem.js';
 
 export interface PlayerPosition {
   x: number;
@@ -37,6 +38,11 @@ export interface WorldMetadata {
   playerPosition: PlayerPosition;
   yaw: number;
   pitch: number;
+  gameMode?: GameMode;
+  dayTime?: number;
+  dayCount?: number;
+  health?: number;
+  hunger?: number;
 }
 
 export interface SerializedChunk {

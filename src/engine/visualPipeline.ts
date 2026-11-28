@@ -27,9 +27,11 @@ export interface QualityProfile {
   enableWaterShaderEffects: boolean;
   enableClouds: boolean;
   cloudOctaves: number;
+  enableStars: boolean;
   enableVertexAo: boolean;
   maxChunkGensPerFrame: number;
   maxMeshRebuildsPerFrame: number;
+  maxMobs: number;
   skyZenithColor: number;
   skyHorizonColor: number;
   sunDiscIntensity: number;
@@ -63,15 +65,15 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
         shadowMapSize: 512,
         shadowRadius: 1,
         fogEnabled: true,
-        fogDensity: 0.022,
+        fogDensity: 0.018,
         cameraFar: 96,
-        toneMappingExposure: 1.0,
+        toneMappingExposure: 1.04,
         hemiIntensity: 1.02,
         dirLightIntensity: 1.18,
         opaqueRoughness: 0.92,
         opaqueMetalness: 0.0,
         transparentOpacity: 0.84,
-        transparentRoughness: 0.65,
+        transparentRoughness: 0.55,
         transparentMetalness: 0.0,
         waterWaveAmplitude: 0,
         waterWaveSpeed: 0,
@@ -80,12 +82,14 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
         enableWaterShaderEffects: false,
         enableClouds: false,
         cloudOctaves: 0,
+        enableStars: true,
         enableVertexAo: false,
         maxChunkGensPerFrame: 1,
         maxMeshRebuildsPerFrame: 1,
-        skyZenithColor: 0x7aa9d8,
-        skyHorizonColor: 0xb7d4ee,
-        sunDiscIntensity: 0.45
+        maxMobs: 4,
+        skyZenithColor: 0x5f9ad8,
+        skyHorizonColor: 0xb7d8f2,
+        sunDiscIntensity: 0.75
       };
     case 'performance':
       return {
@@ -96,29 +100,31 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
         shadowMapSize: 512,
         shadowRadius: 1,
         fogEnabled: true,
-        fogDensity: 0.015,
+        fogDensity: 0.013,
         cameraFar: 130,
-        toneMappingExposure: 1.0,
+        toneMappingExposure: 1.05,
         hemiIntensity: 0.96,
-        dirLightIntensity: 1.22,
-        opaqueRoughness: 0.9,
+        dirLightIntensity: 1.25,
+        opaqueRoughness: 0.88,
         opaqueMetalness: 0.02,
-        transparentOpacity: 0.82,
-        transparentRoughness: 0.58,
-        transparentMetalness: 0.04,
-        waterWaveAmplitude: 0.018,
-        waterWaveSpeed: 1.35,
+        transparentOpacity: 0.78,
+        transparentRoughness: 0.42,
+        transparentMetalness: 0.05,
+        waterWaveAmplitude: 0.022,
+        waterWaveSpeed: 1.45,
         foliageSwayAmplitude: 0.008,
         foliageSwaySpeed: 1.15,
         enableWaterShaderEffects: true,
         enableClouds: true,
         cloudOctaves: 1,
+        enableStars: true,
         enableVertexAo: true,
         maxChunkGensPerFrame: 2,
         maxMeshRebuildsPerFrame: 2,
-        skyZenithColor: 0x7aa9d8,
-        skyHorizonColor: 0xb7d4ee,
-        sunDiscIntensity: 0.55
+        maxMobs: 8,
+        skyZenithColor: 0x4f8cd1,
+        skyHorizonColor: 0xb7d8f2,
+        sunDiscIntensity: 0.85
       };
     case 'ultra':
       return {
@@ -129,29 +135,31 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
         shadowMapSize: 2048,
         shadowRadius: 2.5,
         fogEnabled: true,
-        fogDensity: 0.0095,
+        fogDensity: 0.0085,
         cameraFar: 200,
-        toneMappingExposure: 1.08,
+        toneMappingExposure: 1.1,
         hemiIntensity: 1.04,
         dirLightIntensity: 1.58,
-        opaqueRoughness: 0.84,
+        opaqueRoughness: 0.82,
         opaqueMetalness: 0.05,
-        transparentOpacity: 0.76,
-        transparentRoughness: 0.32,
-        transparentMetalness: 0.12,
-        waterWaveAmplitude: 0.045,
+        transparentOpacity: 0.72,
+        transparentRoughness: 0.22,
+        transparentMetalness: 0.14,
+        waterWaveAmplitude: 0.05,
         waterWaveSpeed: 2.15,
         foliageSwayAmplitude: 0.022,
         foliageSwaySpeed: 1.75,
         enableWaterShaderEffects: true,
         enableClouds: true,
         cloudOctaves: 3,
+        enableStars: true,
         enableVertexAo: true,
         maxChunkGensPerFrame: 3,
         maxMeshRebuildsPerFrame: 4,
+        maxMobs: 16,
         skyZenithColor: 0x366eb0,
         skyHorizonColor: 0xc9e1f6,
-        sunDiscIntensity: 1.05
+        sunDiscIntensity: 1.15
       };
     case 'balanced':
     default:
@@ -163,29 +171,31 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
         shadowMapSize: 1024,
         shadowRadius: 1.75,
         fogEnabled: true,
-        fogDensity: 0.012,
+        fogDensity: 0.011,
         cameraFar: 165,
-        toneMappingExposure: 1.04,
-        hemiIntensity: 0.94,
-        dirLightIntensity: 1.35,
-        opaqueRoughness: 0.86,
+        toneMappingExposure: 1.06,
+        hemiIntensity: 0.96,
+        dirLightIntensity: 1.38,
+        opaqueRoughness: 0.85,
         opaqueMetalness: 0.04,
-        transparentOpacity: 0.78,
-        transparentRoughness: 0.46,
-        transparentMetalness: 0.08,
-        waterWaveAmplitude: 0.03,
-        waterWaveSpeed: 1.75,
+        transparentOpacity: 0.75,
+        transparentRoughness: 0.34,
+        transparentMetalness: 0.09,
+        waterWaveAmplitude: 0.035,
+        waterWaveSpeed: 1.8,
         foliageSwayAmplitude: 0.015,
         foliageSwaySpeed: 1.45,
         enableWaterShaderEffects: true,
         enableClouds: true,
         cloudOctaves: 2,
+        enableStars: true,
         enableVertexAo: true,
         maxChunkGensPerFrame: 2,
         maxMeshRebuildsPerFrame: 3,
-        skyZenithColor: 0x5c91c9,
+        maxMobs: 12,
+        skyZenithColor: 0x4b86c9,
         skyHorizonColor: 0xbdd8f0,
-        sunDiscIntensity: 0.8
+        sunDiscIntensity: 0.95
       };
   }
 }
@@ -209,7 +219,11 @@ export interface SkyDomeRig {
     uZenithColor: { value: THREE.Color };
     uHorizonColor: { value: THREE.Color };
     uSunDirection: { value: THREE.Vector3 };
+    uMoonDirection: { value: THREE.Vector3 };
+    uMoonPhase: { value: number };
     uSunIntensity: { value: number };
+    uSunsetFactor: { value: number };
+    uStarIntensity: { value: number };
     uTime: { value: number };
     uCloudOctaves: { value: number };
   };
@@ -221,12 +235,17 @@ export function createAtmosphericSkyDome(profile: QualityProfile): SkyDomeRig {
     uZenithColor: { value: new THREE.Color(profile.skyZenithColor) },
     uHorizonColor: { value: new THREE.Color(profile.skyHorizonColor) },
     uSunDirection: { value: new THREE.Vector3(28, 46, 22).normalize() },
+    uMoonDirection: { value: new THREE.Vector3(-28, -46, -22).normalize() },
+    uMoonPhase: { value: 4.0 },
     uSunIntensity: { value: profile.sunDiscIntensity },
+    uSunsetFactor: { value: 0.0 },
+    uStarIntensity: { value: 0.0 },
     uTime: { value: 0 },
     uCloudOctaves: { value: profile.enableClouds ? profile.cloudOctaves : 0 }
   };
 
-  const geometry = new THREE.SphereGeometry(140, 20, 14);
+  // Esfera unitária escalada dinamicamente para 85% do camera.far (nunca sofre recorte pelo far plane)
+  const geometry = new THREE.SphereGeometry(1, 24, 16);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -245,7 +264,11 @@ export function createAtmosphericSkyDome(profile: QualityProfile): SkyDomeRig {
       uniform vec3 uZenithColor;
       uniform vec3 uHorizonColor;
       uniform vec3 uSunDirection;
+      uniform vec3 uMoonDirection;
+      uniform float uMoonPhase;
       uniform float uSunIntensity;
+      uniform float uSunsetFactor;
+      uniform float uStarIntensity;
       uniform float uTime;
       uniform float uCloudOctaves;
       varying vec3 vDomeDir;
@@ -282,22 +305,70 @@ export function createAtmosphericSkyDome(profile: QualityProfile): SkyDomeRig {
       void main() {
         vec3 dir = normalize(vDomeDir);
         float h = clamp(dir.y, 0.0, 1.0);
-        float horizonBlend = pow(1.0 - h, 2.2);
+        float horizonBlend = pow(1.0 - h, 2.1);
         vec3 sky = mix(uZenithColor, uHorizonColor, horizonBlend);
 
+        // Sol e brilho atmosferico (Mie glow + disco solar)
         vec3 sunDir = normalize(uSunDirection);
+        float sunAbove = smoothstep(-0.14, 0.08, sunDir.y);
         float sunDot = max(dot(dir, sunDir), 0.0);
-        float mieGlow = pow(sunDot, 12.0) * 0.28 * uSunIntensity;
-        float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * 1.45 * uSunIntensity;
-        sky += vec3(1.0, 0.93, 0.78) * (mieGlow + sunDisc);
+        vec3 sunGlowTint = mix(vec3(1.0, 0.95, 0.82), vec3(1.0, 0.52, 0.22), uSunsetFactor);
+        float mieGlow = pow(sunDot, 10.0) * (0.28 + uSunsetFactor * 0.45) * uSunIntensity * sunAbove;
+        float sunDisc = smoothstep(0.9978, 0.9993, sunDot) * 1.65 * uSunIntensity * sunAbove;
+        sky += sunGlowTint * (mieGlow + sunDisc);
 
+        // Estrelas cintilantes a noite
+        if (uStarIntensity > 0.02 && dir.y > 0.02) {
+          vec2 starGrid = floor(dir.xz / (dir.y + 0.35) * 95.0);
+          float rnd = hash21(starGrid);
+          if (rnd > 0.992) {
+            float twinkle = 0.6 + 0.4 * sin(uTime * 2.8 + rnd * 120.0);
+            float starAlpha = smoothstep(0.02, 0.28, dir.y) * uStarIntensity * twinkle;
+            sky += vec3(0.86, 0.92, 1.0) * starAlpha * 0.95;
+          }
+        }
+
+        // Lua com 8 fases reais (0=Nova, 4=Cheia)
+        vec3 moonDir = normalize(uMoonDirection);
+        if (moonDir.y > -0.1) {
+          float moonDot = dot(dir, moonDir);
+          float moonRadiusCos = 0.9982;
+          float moonHalo = pow(max(moonDot, 0.0), 40.0) * 0.22 * (0.25 + 0.75 * uStarIntensity);
+          sky += vec3(0.62, 0.76, 1.0) * moonHalo * smoothstep(-0.08, 0.1, moonDir.y);
+
+          if (moonDot > moonRadiusCos) {
+            vec3 moonRight = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir));
+            vec3 moonUp = cross(moonDir, moonRight);
+            float radiusAng = acos(moonRadiusCos);
+            vec2 localMoon = vec2(dot(dir, moonRight), dot(dir, moonUp)) / max(radiusAng, 0.0001);
+            float r2 = dot(localMoon, localMoon);
+            if (r2 < 1.0) {
+              float zSurf = sqrt(max(0.0, 1.0 - r2));
+              vec3 moonNormal = normalize(vec3(localMoon.x, localMoon.y, zSurf));
+              float phaseAngle = (uMoonPhase / 8.0) * 6.2831853;
+              // phase 0 = nova (luz atras), phase 4 = cheia (luz de frente)
+              vec3 lightVec = normalize(vec3(sin(phaseAngle), 0.08, -cos(phaseAngle)));
+              float lit = smoothstep(-0.06, 0.18, dot(moonNormal, lightVec));
+              float crater = 0.88 + 0.12 * cloudNoise(localMoon * 5.0 + vec2(3.1, 1.7));
+              vec3 moonCol = mix(vec3(0.08, 0.11, 0.18), vec3(0.95, 0.96, 0.90) * crater, lit);
+              float edge = smoothstep(1.0, 0.82, r2);
+              sky = mix(sky, moonCol, edge * smoothstep(-0.06, 0.08, moonDir.y));
+            }
+          }
+        }
+
+        // Nuvens dinamicas com tonalidade do por do sol / noite
         if (uCloudOctaves > 0.5 && dir.y > 0.04) {
-          vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.35 + vec2(uTime * 0.012, uTime * 0.006);
+          vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.35 + vec2(uTime * 0.011, uTime * 0.005);
           float c = fbmClouds(cloudUv, uCloudOctaves);
           float cloudMask = smoothstep(0.54, 0.82, c) * smoothstep(0.04, 0.28, dir.y);
-          float lightFacing = clamp(0.65 + 0.35 * dot(normalize(vec3(dir.x, 0.35, dir.z)), sunDir), 0.45, 1.15);
-          vec3 cloudLit = mix(uHorizonColor * 0.92, vec3(1.0, 0.99, 0.97), lightFacing);
-          sky = mix(sky, cloudLit, cloudMask * 0.52);
+          float lightFacing = clamp(0.65 + 0.35 * dot(normalize(vec3(dir.x, 0.35, dir.z)), sunDir), 0.35, 1.15);
+          vec3 dayCloud = mix(uHorizonColor * 0.92, vec3(1.0, 0.99, 0.97), lightFacing);
+          vec3 sunsetCloud = mix(vec3(0.75, 0.35, 0.32), vec3(1.0, 0.78, 0.52), lightFacing);
+          vec3 nightCloud = vec3(0.14, 0.20, 0.32);
+          vec3 cloudLit = mix(dayCloud, sunsetCloud, uSunsetFactor * 0.85);
+          cloudLit = mix(cloudLit, nightCloud, uStarIntensity * 0.82);
+          sky = mix(sky, cloudLit, cloudMask * 0.54);
         }
 
         gl_FragColor = vec4(sky, 1.0);
@@ -307,6 +378,7 @@ export function createAtmosphericSkyDome(profile: QualityProfile): SkyDomeRig {
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.scale.setScalar(profile.cameraFar * 0.85);
 
   return {
     mesh,
@@ -319,24 +391,36 @@ export function createAtmosphericSkyDome(profile: QualityProfile): SkyDomeRig {
   };
 }
 
+export interface WaterShaderUniforms {
+  uTime: { value: number };
+  uWaterAmp: { value: number };
+  uWaterSpeed: { value: number };
+  uFoliageAmp: { value: number };
+  uFoliageSpeed: { value: number };
+  uEnableWaterEffects: { value: number };
+  uSunDirection: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uSkyHorizonColor: { value: THREE.Color };
+  uSkyZenithColor: { value: THREE.Color };
+}
+
 export function applyAnimatedMaterialShader(
   material: THREE.MeshStandardMaterial,
-  timeUniform: { value: number },
-  waveAmplitudeUniform: { value: number },
-  waveSpeedUniform: { value: number },
-  foliageAmplitudeUniform: { value: number },
-  foliageSpeedUniform: { value: number },
-  enableWaterEffectsUniform: { value: number },
+  uniforms: WaterShaderUniforms,
   cacheKey: string
 ): void {
   material.customProgramCacheKey = () => cacheKey;
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = timeUniform;
-    shader.uniforms.uWaterAmp = waveAmplitudeUniform;
-    shader.uniforms.uWaterSpeed = waveSpeedUniform;
-    shader.uniforms.uFoliageAmp = foliageAmplitudeUniform;
-    shader.uniforms.uFoliageSpeed = foliageSpeedUniform;
-    shader.uniforms.uEnableWaterEffects = enableWaterEffectsUniform;
+    shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uWaterAmp = uniforms.uWaterAmp;
+    shader.uniforms.uWaterSpeed = uniforms.uWaterSpeed;
+    shader.uniforms.uFoliageAmp = uniforms.uFoliageAmp;
+    shader.uniforms.uFoliageSpeed = uniforms.uFoliageSpeed;
+    shader.uniforms.uEnableWaterEffects = uniforms.uEnableWaterEffects;
+    shader.uniforms.uSunDirection = uniforms.uSunDirection;
+    shader.uniforms.uSunColor = uniforms.uSunColor;
+    shader.uniforms.uSkyHorizonColor = uniforms.uSkyHorizonColor;
+    shader.uniforms.uSkyZenithColor = uniforms.uSkyZenithColor;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -363,10 +447,10 @@ export function applyAnimatedMaterialShader(
         // Perturba a normal PBR apenas na face superior da agua quando onda esta ativa
         if (uWaterAmp > 0.0001 && aAnimKind > 0.5 && aAnimKind < 1.5 && objectNormal.y > 0.85 && animWeightSafe > 0.0001) {
           vec4 worldNormPos = modelMatrix * vec4(position, 1.0);
-          float phase1 = worldNormPos.x * 0.65 + worldNormPos.z * 0.55 + uTime * uWaterSpeed;
-          float phase2 = worldNormPos.x * 1.3 - worldNormPos.z * 1.1 + uTime * uWaterSpeed * 1.35;
-          float dWaveWorldDx = (0.65 * cos(phase1) - 0.65 * sin(phase2)) * uWaterAmp * animWeightSafe;
-          float dWaveWorldDz = (0.55 * cos(phase1) + 0.55 * sin(phase2)) * uWaterAmp * animWeightSafe;
+          float phase1 = worldNormPos.x * 0.72 + worldNormPos.z * 0.58 + uTime * uWaterSpeed;
+          float phase2 = worldNormPos.x * 1.45 - worldNormPos.z * 1.2 + uTime * uWaterSpeed * 1.35;
+          float dWaveWorldDx = (0.72 * cos(phase1) - 0.725 * sin(phase2)) * uWaterAmp * animWeightSafe;
+          float dWaveWorldDz = (0.58 * cos(phase1) + 0.60 * sin(phase2)) * uWaterAmp * animWeightSafe;
           vec3 perturbedWorldNormal = normalize(vec3(-dWaveWorldDx, 1.0, -dWaveWorldDz));
           mat3 worldToLocal = mat3(
             normalize(modelMatrix[0].xyz),
@@ -386,9 +470,9 @@ export function applyAnimatedMaterialShader(
         vAnimWeight = clamp(aAnimWeight, 0.0, 1.0);
         if (aAnimKind > 0.5 && aAnimKind < 1.5 && uWaterAmp > 0.0001) {
           vec4 worldBase = modelMatrix * vec4(transformed, 1.0);
-          float wave = sin(worldBase.x * 0.65 + worldBase.z * 0.55 + uTime * uWaterSpeed)
-                     + 0.5 * cos(worldBase.x * 1.3 - worldBase.z * 1.1 + uTime * uWaterSpeed * 1.35);
-          transformed.y += wave * uWaterAmp * vAnimWeight;
+          float wave = sin(worldBase.x * 0.72 + worldBase.z * 0.58 + uTime * uWaterSpeed)
+                     + 0.5 * cos(worldBase.x * 1.45 - worldBase.z * 1.2 + uTime * uWaterSpeed * 1.35);
+          transformed.y += wave * uWaterAmp * vAnimWeight - 0.08 * vAnimWeight;
         } else if (aAnimKind > 1.5 && uFoliageAmp > 0.0001) {
           vec4 worldBase = modelMatrix * vec4(transformed, 1.0);
           float sway = sin(worldBase.x * 0.9 + worldBase.y * 1.4 + worldBase.z * 0.7 + uTime * uFoliageSpeed);
@@ -407,6 +491,10 @@ export function applyAnimatedMaterialShader(
         uniform float uTime;
         uniform float uWaterSpeed;
         uniform float uEnableWaterEffects;
+        uniform vec3 uSunDirection;
+        uniform vec3 uSunColor;
+        uniform vec3 uSkyHorizonColor;
+        uniform vec3 uSkyZenithColor;
         varying float vAnimKind;
         varying float vAnimWeight;
         varying vec3 vWorldPosAnim;
@@ -417,14 +505,25 @@ export function applyAnimatedMaterialShader(
         /* glsl */ `
         if (uEnableWaterEffects > 0.5 && vAnimKind > 0.5 && vAnimKind < 1.5 && vAnimWeight > 0.0001) {
           vec3 viewDirW = normalize(cameraPosition - vWorldPosAnim);
-          vec3 upN = normalize(vec3(
-            sin(vWorldPosAnim.x * 1.7 + uTime * uWaterSpeed * 1.4) * 0.08 * vAnimWeight,
-            1.0,
-            cos(vWorldPosAnim.z * 1.6 + uTime * uWaterSpeed * 1.2) * 0.08 * vAnimWeight
-          ));
-          float fresnel = pow(1.0 - max(dot(viewDirW, upN), 0.0), 3.2);
-          float shimmer = smoothstep(0.68, 0.94, sin(vWorldPosAnim.x * 3.1 + vWorldPosAnim.z * 2.7 - uTime * uWaterSpeed * 2.0) * 0.5 + 0.5);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb + vec3(0.24, 0.34, 0.42), clamp((fresnel * 0.55 + shimmer * 0.14) * vAnimWeight, 0.0, 0.65));
+          float r1 = sin(vWorldPosAnim.x * 2.1 + vWorldPosAnim.z * 1.3 + uTime * uWaterSpeed * 1.45);
+          float r2 = cos(vWorldPosAnim.z * 2.4 - vWorldPosAnim.x * 1.7 + uTime * uWaterSpeed * 1.25);
+          vec3 waterN = normalize(vec3(r1 * 0.09 * vAnimWeight, 1.0, r2 * 0.09 * vAnimWeight));
+
+          // Reflexo Fresnel do ceu dinamico (dia, por do sol ou noite)
+          float fresnel = pow(1.0 - max(dot(viewDirW, waterN), 0.0), 3.0);
+          vec3 skyRefl = mix(uSkyZenithColor, uSkyHorizonColor, clamp(fresnel * 1.15, 0.0, 1.0));
+
+          // Brilho especular do Sol / Lua nas ondas
+          vec3 lightDir = normalize(uSunDirection);
+          vec3 halfVec = normalize(lightDir + viewDirW);
+          float spec = pow(max(dot(waterN, halfVec), 0.0), 56.0) * 0.95;
+
+          // Causticas sutis na superficie
+          float caustic = smoothstep(0.62, 0.95, sin(vWorldPosAnim.x * 3.4 + vWorldPosAnim.z * 2.9 - uTime * uWaterSpeed * 1.9) * 0.5 + 0.5);
+
+          vec3 deepWater = mix(gl_FragColor.rgb * vec3(0.75, 0.92, 1.05), skyRefl, clamp(fresnel * 0.68, 0.0, 0.72));
+          gl_FragColor.rgb = deepWater + uSunColor * spec * vAnimWeight + vec3(0.10, 0.18, 0.24) * caustic * 0.28 * vAnimWeight;
+          gl_FragColor.a = clamp(mix(0.68, 0.94, fresnel), 0.62, 0.95);
         }
         #include <dithering_fragment>
         `

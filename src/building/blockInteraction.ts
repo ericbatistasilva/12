@@ -2,7 +2,9 @@ import {
   BlockId,
   REACH_DISTANCE,
   WORLD_HEIGHT,
-  getBlockDefinition
+  canHarvestBlock,
+  getBlockDefinition,
+  isItemPlaceable
 } from '../core/types.js';
 import type { PlayerPosition } from '../core/gameState.js';
 import { createPlayerAABB, intersectsAABB } from '../physics/collision.js';
@@ -107,7 +109,8 @@ export function raycastBlocks(
 export function mineTargetedBlock(
   target: TargetBlockHit | null,
   world: VoxelWorldAccess,
-  inventory: InventoryAccess
+  inventory: InventoryAccess,
+  enforceToolTier = false
 ): InteractionFeedback {
   if (!target) {
     return { ok: false, action: 'mine', reason: 'Nenhum bloco ao alcance' };
@@ -124,16 +127,25 @@ export function mineTargetedBlock(
   }
 
   const def = getBlockDefinition(currentBlock);
-  const dropId = def.dropId;
+  const equippedId = inventory.getSelectedBlockId();
+  const canHarvest = !enforceToolTier || canHarvestBlock(currentBlock, equippedId);
+  let dropId = canHarvest ? def.dropId : null;
+
   if (dropId !== null) {
     inventory.addItem(dropId, 1);
+  }
+
+  // Folhas têm chance de dropar maçã para sobrevivência
+  if (currentBlock === BlockId.LEAVES && Math.random() < 0.22) {
+    inventory.addItem(BlockId.APPLE, 1);
   }
 
   return {
     ok: true,
     action: 'mine',
     blockId: currentBlock,
-    dropId
+    dropId,
+    reason: !canHarvest ? `Use uma picareta adequada para coletar ${def.name}` : undefined
   };
 }
 
@@ -150,6 +162,15 @@ export function placeBlockAtTarget(
   const selectedId = inventory.getSelectedBlockId();
   if (!selectedId || selectedId === BlockId.AIR) {
     return { ok: false, action: 'place', reason: 'Nenhum bloco selecionado' };
+  }
+
+  if (!isItemPlaceable(selectedId)) {
+    return {
+      ok: false,
+      action: 'place',
+      blockId: selectedId,
+      reason: `${getBlockDefinition(selectedId).name} não é um bloco colocável`
+    };
   }
 
   if (inventory.getCount(selectedId) <= 0) {

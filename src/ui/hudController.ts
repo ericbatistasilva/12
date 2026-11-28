@@ -1,17 +1,24 @@
 import { GameSettings, WorldMetadata } from '../core/gameState.js';
-import { HOTBAR_SIZE, PLACEABLE_BLOCKS, getBlockDefinition } from '../core/types.js';
+import {
+  CRAFTING_RECIPES,
+  HOTBAR_SIZE,
+  PLACEABLE_BLOCKS,
+  getBlockDefinition
+} from '../core/types.js';
 import { InventoryManager } from '../inventory/inventoryManager.js';
 import { TargetBlockHit } from '../building/blockInteraction.js';
 import { normalizeQualityPreset } from '../engine/visualPipeline.js';
+import type { GameMode, SurvivalSnapshot } from '../survival/survivalSystem.js';
 
 export type ScreenOverlay = 'none' | 'menu' | 'inventory' | 'pause' | 'settings';
 
 export interface HudCallbacks {
-  onStartNewWorld: (name: string, seed: string) => void;
+  onStartNewWorld: (name: string, seed: string, mode: GameMode) => void;
   onLoadWorld: (worldId: string) => void;
   onDeleteWorld: (worldId: string) => void;
   onSelectHotbarSlot: (index: number) => void;
   onAssignInventoryBlock: (blockId: number) => void;
+  onCraftRecipe: (recipeId: string) => void;
   onCloseInventory: () => void;
   onResumeGame: () => void;
   onSaveWorldNow: () => void;
@@ -35,17 +42,32 @@ export class HudController {
   private lastWorldName = '';
   private lastCoordsText = '';
   private lastBiomeText = '';
+  private lastTimeText = '';
   private lastTargetText = '';
   private lastFpsText = '';
+  private lastHealthText = '';
+  private lastHungerText = '';
 
   private readonly crosshairEl = mustGet<HTMLDivElement>('crosshair');
   private readonly hudTopEl = mustGet<HTMLDivElement>('hud-top');
   private readonly hotbarContainerEl = mustGet<HTMLDivElement>('hotbar-container');
   private readonly hotbarSlotsEl = mustGet<HTMLDivElement>('hotbar-slots');
+  private readonly hurtOverlayEl = mustGet<HTMLDivElement>('hurt-overlay');
+  private readonly miningProgressWrapEl = mustGet<HTMLDivElement>('mining-progress-wrap');
+  private readonly miningProgressFillEl = mustGet<HTMLDivElement>('mining-progress-fill');
+
+  private readonly survivalBarsEl = mustGet<HTMLDivElement>('survival-bars');
+  private readonly healthBarFillEl = mustGet<HTMLDivElement>('health-bar-fill');
+  private readonly healthBarTextEl = mustGet<HTMLSpanElement>('health-bar-text');
+  private readonly hungerBarFillEl = mustGet<HTMLDivElement>('hunger-bar-fill');
+  private readonly hungerBarTextEl = mustGet<HTMLSpanElement>('hunger-bar-text');
+  private readonly oxygenPillEl = mustGet<HTMLDivElement>('oxygen-pill');
+  private readonly oxygenBarFillEl = mustGet<HTMLDivElement>('oxygen-bar-fill');
 
   private readonly hudWorldNameEl = mustGet<HTMLSpanElement>('hud-world-name');
   private readonly hudCoordsEl = mustGet<HTMLSpanElement>('hud-coords');
   private readonly hudBiomeEl = mustGet<HTMLSpanElement>('hud-biome');
+  private readonly hudTimeEl = mustGet<HTMLSpanElement>('hud-time');
   private readonly hudFpsEl = mustGet<HTMLSpanElement>('hud-fps');
   private readonly hudTargetBlockEl = mustGet<HTMLDivElement>('hud-target-block');
   private readonly hudStatusMsgEl = mustGet<HTMLDivElement>('hud-status-msg');
@@ -56,8 +78,10 @@ export class HudController {
   private readonly settingsScreenEl = mustGet<HTMLElement>('settings-screen');
 
   private readonly worldNameInput = mustGet<HTMLInputElement>('world-name-input');
+  private readonly worldModeSelect = mustGet<HTMLSelectElement>('world-mode-select');
   private readonly worldSeedInput = mustGet<HTMLInputElement>('world-seed-input');
   private readonly savedWorldsListEl = mustGet<HTMLDivElement>('saved-worlds-list');
+  private readonly craftingListEl = mustGet<HTMLDivElement>('crafting-list');
   private readonly inventoryGridEl = mustGet<HTMLDivElement>('inventory-grid');
 
   private readonly qualitySelect = mustGet<HTMLSelectElement>('quality-select');
@@ -86,7 +110,8 @@ export class HudController {
     mustGet<HTMLButtonElement>('start-new-world-btn').addEventListener('click', () => {
       const name = this.worldNameInput.value.trim() || 'Novo Mundo';
       const seed = this.worldSeedInput.value.trim() || `seed-${Date.now()}`;
-      this.callbacks.onStartNewWorld(name, seed);
+      const mode: GameMode = this.worldModeSelect.value === 'creative' ? 'creative' : 'survival';
+      this.callbacks.onStartNewWorld(name, seed, mode);
     });
 
     mustGet<HTMLButtonElement>('open-menu-settings-btn').addEventListener('click', () => {
@@ -161,6 +186,9 @@ export class HudController {
     this.crosshairEl.classList.toggle('hidden', !showHud);
     this.hudTopEl.classList.toggle('hidden', !showHud);
     this.hotbarContainerEl.classList.toggle('hidden', !showHud);
+    if (!showHud) {
+      this.miningProgressWrapEl.classList.add('hidden');
+    }
   }
 
   populateSettingsForm(settings: GameSettings): void {
@@ -195,7 +223,8 @@ export class HudController {
       const info = document.createElement('div');
       info.className = 'world-card-info';
       const title = document.createElement('strong');
-      title.textContent = world.name;
+      const modeLabel = world.gameMode === 'creative' ? 'Criativo' : 'Sobrevivência';
+      title.textContent = `${world.name} (${modeLabel})`;
       const meta = document.createElement('span');
       const dateStr = new Date(world.updatedAt).toLocaleString('pt-BR');
       meta.textContent = `Semente: ${world.seed} • Atualizado: ${dateStr}`;
@@ -246,6 +275,9 @@ export class HudController {
       const swatch = document.createElement('span');
       swatch.className = 'block-swatch';
       swatch.style.background = `linear-gradient(135deg, ${def.colors.top} 45%, ${def.colors.side} 45%)`;
+      if (def.icon) {
+        swatch.textContent = def.icon;
+      }
 
       const label = document.createElement('span');
       label.className = 'slot-name';
@@ -269,6 +301,31 @@ export class HudController {
   }
 
   renderInventoryModal(inventory: InventoryManager): void {
+    this.craftingListEl.innerHTML = '';
+    for (const recipe of CRAFTING_RECIPES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'craft-btn';
+      btn.disabled = !inventory.canCraft(recipe);
+
+      const outDef = getBlockDefinition(recipe.outputId);
+      const title = document.createElement('strong');
+      title.textContent = `${outDef.icon ? `${outDef.icon} ` : ''}${recipe.name}`;
+
+      const req = document.createElement('span');
+      req.className = 'craft-req';
+      req.textContent = recipe.ingredients
+        .map((ing) => `${ing.count}x ${getBlockDefinition(ing.blockId).name}`)
+        .join(' + ');
+
+      btn.appendChild(title);
+      btn.appendChild(req);
+      btn.addEventListener('click', () => {
+        this.callbacks.onCraftRecipe(recipe.id);
+      });
+      this.craftingListEl.appendChild(btn);
+    }
+
     this.inventoryGridEl.innerHTML = '';
     const selectedBlockId = inventory.getSelectedBlockId();
 
@@ -285,6 +342,9 @@ export class HudController {
       const swatch = document.createElement('span');
       swatch.className = 'block-swatch large';
       swatch.style.background = `linear-gradient(135deg, ${def.colors.top} 45%, ${def.colors.side} 45%)`;
+      if (def.icon) {
+        swatch.textContent = def.icon;
+      }
 
       const nameEl = document.createElement('span');
       nameEl.className = 'inv-name';
@@ -338,6 +398,53 @@ export class HudController {
       this.lastTargetText = targetText;
       this.hudTargetBlockEl.textContent = targetText;
     }
+  }
+
+  updateTimeTelemetry(label: string): void {
+    if (label !== this.lastTimeText) {
+      this.lastTimeText = label;
+      this.hudTimeEl.textContent = label;
+    }
+  }
+
+  updateSurvivalHud(snapshot: SurvivalSnapshot): void {
+    const show = snapshot.mode === 'survival';
+    this.survivalBarsEl.classList.toggle('hidden', !show);
+    this.hurtOverlayEl.style.opacity = String(Math.max(0, Math.min(1, snapshot.hurtFlash)));
+    if (!show) return;
+
+    const hpPct = Math.round((snapshot.health / snapshot.maxHealth) * 100);
+    const hpText = `${Math.ceil(snapshot.health)}/${snapshot.maxHealth}`;
+    if (hpText !== this.lastHealthText) {
+      this.lastHealthText = hpText;
+      this.healthBarFillEl.style.width = `${hpPct}%`;
+      this.healthBarTextEl.textContent = hpText;
+    }
+
+    const hungerPct = Math.round((snapshot.hunger / snapshot.maxHunger) * 100);
+    const hungerText = `${Math.ceil(snapshot.hunger)}/${snapshot.maxHunger}`;
+    if (hungerText !== this.lastHungerText) {
+      this.lastHungerText = hungerText;
+      this.hungerBarFillEl.style.width = `${hungerPct}%`;
+      this.hungerBarTextEl.textContent = hungerText;
+    }
+
+    const showOxy = snapshot.oxygen < snapshot.maxOxygen - 0.1;
+    this.oxygenPillEl.classList.toggle('hidden', !showOxy);
+    if (showOxy) {
+      const oxyPct = Math.round((snapshot.oxygen / snapshot.maxOxygen) * 100);
+      this.oxygenBarFillEl.style.width = `${oxyPct}%`;
+    }
+  }
+
+  updateMiningProgress(ratio: number): void {
+    if (ratio <= 0.01) {
+      this.miningProgressWrapEl.classList.add('hidden');
+      this.miningProgressFillEl.style.width = '0%';
+      return;
+    }
+    this.miningProgressWrapEl.classList.remove('hidden');
+    this.miningProgressFillEl.style.width = `${Math.min(100, Math.round(ratio * 100))}%`;
   }
 
   updateFps(fps: number): void {

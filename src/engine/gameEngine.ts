@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GameSettings } from '../core/gameState.js';
 import { TargetBlockHit } from '../building/blockInteraction.js';
 import { BlockAtlasResources, createBlockTextureAtlas } from '../world/blockTextureAtlas.js';
+import { DayNightCycle, DayNightState } from './dayNightCycle.js';
 import {
   QualityPreset,
   QualityProfile,
@@ -21,30 +22,42 @@ export class GameEngine {
   public readonly atlas: BlockAtlasResources;
   public readonly opaqueMaterial: THREE.MeshStandardMaterial;
   public readonly transparentMaterial: THREE.MeshStandardMaterial;
+  public readonly dayNight: DayNightCycle;
+
   private readonly dirLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
+  private readonly torchLight: THREE.PointLight;
   private readonly fog: THREE.FogExp2;
   private readonly selectionBox: THREE.LineSegments;
   private readonly skyDome: SkyDomeRig;
+
   private readonly uTime = { value: 0 };
-  private readonly uWaterAmp = { value: 0.03 };
-  private readonly uWaterSpeed = { value: 1.75 };
+  private readonly uWaterAmp = { value: 0.035 };
+  private readonly uWaterSpeed = { value: 1.8 };
   private readonly uFoliageAmp = { value: 0.015 };
   private readonly uFoliageSpeed = { value: 1.45 };
   private readonly uEnableWaterEffects = { value: 1.0 };
+  private readonly uWaterSunDir = { value: new THREE.Vector3(0.4, 0.8, 0.3).normalize() };
+  private readonly uWaterSunColor = { value: new THREE.Color(0xfff8e7) };
+  private readonly uWaterSkyHorizon = { value: new THREE.Color(0xbdd8f0) };
+  private readonly uWaterSkyZenith = { value: new THREE.Color(0x4b86c9) };
+
   private activeQuality: QualityPreset = 'balanced';
   private activeProfile: QualityProfile;
   private userShadowsEnabled = true;
   private userFogEnabled = true;
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
 
   constructor(canvas: HTMLCanvasElement, initialSettings: GameSettings, atlasSeed = 1337) {
     this.canvas = canvas;
-    const rawQuality = initialSettings.quality;
-    this.activeQuality = normalizeQualityPreset(rawQuality);
+    this.activeQuality = normalizeQualityPreset(initialSettings.quality);
     this.userShadowsEnabled = initialSettings.shadows ?? true;
     this.userFogEnabled = initialSettings.fog ?? true;
     const profile = getQualityProfile(this.activeQuality);
     this.activeProfile = profile;
+    this.dayNight = new DayNightCycle(0.32, 1, 240);
+
     const effective = resolveEffectiveVisualFlags(
       { shadows: this.userShadowsEnabled, fog: this.userFogEnabled },
       profile
@@ -76,7 +89,7 @@ export class GameEngine {
     this.skyDome = createAtmosphericSkyDome(profile);
     this.scene.add(this.skyDome.mesh);
 
-    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, profile.hemiIntensity);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x526055, profile.hemiIntensity);
     this.scene.add(this.hemiLight);
 
     this.dirLight = new THREE.DirectionalLight(0xfffbeb, profile.dirLightIntensity);
@@ -96,6 +109,10 @@ export class GameEngine {
     this.dirLight.shadow.camera.bottom = -d;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
+
+    // Luz quente da tocha na mão do jogador à noite/cavernas
+    this.torchLight = new THREE.PointLight(0xffb454, 0, 14, 1.8);
+    this.scene.add(this.torchLight);
 
     this.atlas = createBlockTextureAtlas(atlasSeed);
 
@@ -120,13 +137,19 @@ export class GameEngine {
 
     applyAnimatedMaterialShader(
       this.transparentMaterial,
-      this.uTime,
-      this.uWaterAmp,
-      this.uWaterSpeed,
-      this.uFoliageAmp,
-      this.uFoliageSpeed,
-      this.uEnableWaterEffects,
-      'blockworld-transparent-water-foliage-v4'
+      {
+        uTime: this.uTime,
+        uWaterAmp: this.uWaterAmp,
+        uWaterSpeed: this.uWaterSpeed,
+        uFoliageAmp: this.uFoliageAmp,
+        uFoliageSpeed: this.uFoliageSpeed,
+        uEnableWaterEffects: this.uEnableWaterEffects,
+        uSunDirection: this.uWaterSunDir,
+        uSunColor: this.uWaterSunColor,
+        uSkyHorizonColor: this.uWaterSkyHorizon,
+        uSkyZenithColor: this.uWaterSkyZenith
+      },
+      'blockworld-transparent-water-foliage-v5'
     );
 
     const boxGeom = new THREE.BoxGeometry(1.006, 1.006, 1.006);
@@ -138,6 +161,7 @@ export class GameEngine {
     this.scene.add(this.selectionBox);
 
     this.applySettings(initialSettings);
+    this.applyDayNightToScene(this.dayNight.getState());
   }
 
   public getQualityPreset(): QualityPreset {
@@ -182,17 +206,12 @@ export class GameEngine {
     }
     this.dirLight.shadow.radius = profile.shadowRadius;
     this.dirLight.castShadow = effective.shadowsEnabled;
-    this.dirLight.intensity = profile.dirLightIntensity;
-    this.hemiLight.intensity = profile.hemiIntensity;
 
-    this.scene.background = new THREE.Color(profile.skyHorizonColor);
-    this.fog.color.setHex(profile.skyHorizonColor);
     this.fog.density = effective.fogEnabled ? profile.fogDensity : 0;
 
-    this.skyDome.uniforms.uZenithColor.value.setHex(profile.skyZenithColor);
-    this.skyDome.uniforms.uHorizonColor.value.setHex(profile.skyHorizonColor);
     this.skyDome.uniforms.uSunIntensity.value = profile.sunDiscIntensity;
     this.skyDome.uniforms.uCloudOctaves.value = profile.enableClouds ? profile.cloudOctaves : 0;
+    this.skyDome.mesh.scale.setScalar(profile.cameraFar * 0.85);
 
     this.opaqueMaterial.roughness = profile.opaqueRoughness;
     this.opaqueMaterial.metalness = profile.opaqueMetalness;
@@ -207,6 +226,8 @@ export class GameEngine {
       this.camera.far = profile.cameraFar;
       this.camera.updateProjectionMatrix();
     }
+
+    this.applyDayNightToScene(this.dayNight.getState());
   }
 
   applySettings(settings: GameSettings): void {
@@ -228,6 +249,67 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
   }
 
+  updateDayNight(deltaSeconds: number): DayNightState {
+    const state = this.dayNight.update(deltaSeconds);
+    this.applyDayNightToScene(state);
+    return state;
+  }
+
+  advanceTimeHours(hours: number): DayNightState {
+    const state = this.dayNight.advanceHours(hours);
+    this.applyDayNightToScene(state);
+    return state;
+  }
+
+  setDayNightState(dayTime: number, dayCount: number): DayNightState {
+    const state = this.dayNight.setTime(dayTime, dayCount);
+    this.applyDayNightToScene(state);
+    return state;
+  }
+
+  private applyDayNightToScene(state: DayNightState): void {
+    const profile = this.activeProfile;
+    this.scene.background = state.horizonColor;
+    this.fog.color.copy(state.fogColor);
+
+    this.skyDome.uniforms.uZenithColor.value.copy(state.zenithColor);
+    this.skyDome.uniforms.uHorizonColor.value.copy(state.horizonColor);
+    this.skyDome.uniforms.uSunDirection.value.copy(state.sunDirection);
+    this.skyDome.uniforms.uMoonDirection.value.copy(state.moonDirection);
+    this.skyDome.uniforms.uMoonPhase.value = state.moonPhase.index;
+    this.skyDome.uniforms.uSunsetFactor.value = state.sunsetFactor;
+    this.skyDome.uniforms.uStarIntensity.value = profile.enableStars ? state.starIntensity : 0;
+
+    this.dirLight.color.copy(state.sunColor);
+    this.dirLight.intensity = state.dirLightIntensity * (profile.dirLightIntensity / 1.38);
+    this.hemiLight.color.copy(state.hemiSkyColor);
+    this.hemiLight.groundColor.copy(state.hemiGroundColor);
+    this.hemiLight.intensity = state.hemiLightIntensity * (profile.hemiIntensity / 0.96);
+
+    this.uWaterSunDir.value.copy(state.activeLightDirection);
+    this.uWaterSunColor.value.copy(state.sunColor);
+    this.uWaterSkyHorizon.value.copy(state.horizonColor);
+    this.uWaterSkyZenith.value.copy(state.zenithColor);
+
+    const lightDist = 56;
+    this.dirLight.position.set(
+      this.lastPlayerX + state.activeLightDirection.x * lightDist,
+      10 + state.activeLightDirection.y * lightDist,
+      this.lastPlayerZ + state.activeLightDirection.z * lightDist
+    );
+    this.dirLight.target.position.set(this.lastPlayerX, 10, this.lastPlayerZ);
+    this.dirLight.target.updateMatrixWorld();
+  }
+
+  updateHeldTorchLight(x: number, y: number, z: number, holdingTorch: boolean): void {
+    if (holdingTorch) {
+      this.torchLight.position.set(x, y + 1.4, z);
+      this.torchLight.intensity = 2.4 + Math.sin(this.uTime.value * 9.0) * 0.18;
+    } else {
+      this.torchLight.intensity = 0;
+    }
+  }
+
   updateTargetHighlight(target: TargetBlockHit | null): void {
     if (!target) {
       this.selectionBox.visible = false;
@@ -242,14 +324,18 @@ export class GameEngine {
   }
 
   syncSunWithPlayer(playerX: number, playerZ: number): void {
-    this.dirLight.position.set(playerX + 28, 46, playerZ + 22);
+    this.lastPlayerX = playerX;
+    this.lastPlayerZ = playerZ;
+    this.skyDome.mesh.position.set(playerX, 0, playerZ);
+    const state = this.dayNight.getState();
+    const lightDist = 56;
+    this.dirLight.position.set(
+      playerX + state.activeLightDirection.x * lightDist,
+      10 + state.activeLightDirection.y * lightDist,
+      playerZ + state.activeLightDirection.z * lightDist
+    );
     this.dirLight.target.position.set(playerX, 10, playerZ);
     this.dirLight.target.updateMatrixWorld();
-    this.skyDome.mesh.position.set(playerX, 0, playerZ);
-    this.skyDome.uniforms.uSunDirection.value
-      .copy(this.dirLight.position)
-      .sub(this.dirLight.target.position)
-      .normalize();
   }
 
   resize(width: number, height: number): void {

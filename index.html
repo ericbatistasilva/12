@@ -11,6 +11,7 @@
   <body>
     <div id="app">
       <canvas id="game-canvas" aria-label="Cena 3D do BlockWorld"></canvas>
+      <div id="hurt-overlay" aria-hidden="true"></div>
 
       <!-- Mira central (HUD) -->
       <div id="crosshair" class="hud-element hidden" aria-hidden="true">
@@ -19,28 +20,51 @@
         <span class="crosshair-v"></span>
       </div>
 
+      <!-- Barra de progresso de mineração -->
+      <div id="mining-progress-wrap" class="hidden" aria-hidden="true">
+        <div id="mining-progress-fill"></div>
+      </div>
+
       <!-- Info superior do mundo e bloco observado -->
       <div id="hud-top" class="hud-element hidden">
         <div class="hud-badge">
           <span id="hud-world-name">Mundo</span>
           <span id="hud-coords">X: 0 | Y: 0 | Z: 0</span>
           <span id="hud-biome">Planície</span>
+          <span id="hud-time">Dia 1 • 07:40 • Lua Cheia</span>
           <span id="hud-fps">60 FPS</span>
         </div>
         <div id="hud-target-block" class="hud-badge subtle">Nenhum bloco alvo</div>
         <div id="hud-status-msg" class="hud-toast hidden"></div>
       </div>
 
-      <!-- Barra rápida inferior (Hotbar) -->
+      <!-- Barra rápida inferior (Hotbar) + Status de Sobrevivência -->
       <div id="hotbar-container" class="hud-element hidden">
+        <div id="survival-bars" class="survival-bars hidden">
+          <div class="status-pill health-pill">
+            <span>❤️ Vida</span>
+            <div class="status-track"><div id="health-bar-fill" class="status-fill health-fill"></div></div>
+            <span id="health-bar-text">20/20</span>
+          </div>
+          <div class="status-pill hunger-pill">
+            <span>🍖 Fome</span>
+            <div class="status-track"><div id="hunger-bar-fill" class="status-fill hunger-fill"></div></div>
+            <span id="hunger-bar-text">20/20</span>
+          </div>
+          <div id="oxygen-pill" class="status-pill oxygen-pill hidden">
+            <span>🫧 Ar</span>
+            <div class="status-track"><div id="oxygen-bar-fill" class="status-fill oxygen-fill"></div></div>
+          </div>
+        </div>
         <div id="hotbar-slots" class="hotbar-slots" role="toolbar" aria-label="Barra de seleção de blocos"></div>
         <div class="hud-hints">
           <span>WASD: Mover</span>
           <span>Espaço: Pular</span>
           <span>Shift: Correr</span>
-          <span>Clique Esq: Quebrar</span>
-          <span>Clique Dir: Colocar</span>
-          <span>E: Inventário</span>
+          <span>Segurar Esq: Minerar / Atacar</span>
+          <span>Dir: Colocar / Comer</span>
+          <span>T: +3h</span>
+          <span>E: Inventário &amp; Craft</span>
           <span>ESC: Pausar</span>
         </div>
       </div>
@@ -49,15 +73,22 @@
       <section id="menu-screen" class="overlay-screen active">
         <div class="panel menu-panel">
           <div class="brand-header">
-            <span class="brand-tag">WEBGL • CHUNK ENGINE • OFFLINE READY</span>
+            <span class="brand-tag">WEBGL • SOBREVIVÊNCIA • CICLO DIA/NOITE &amp; MOBS</span>
             <h1>BLOCKWORLD</h1>
-            <p class="subtitle">Explore biomas, minere recursos, construa estruturas e salve seu mundo localmente.</p>
+            <p class="subtitle">Explore biomas, minere minérios, crie ferramentas, enfrente mobs à noite e sobreviva.</p>
           </div>
 
           <div class="world-creator">
             <div class="field-group">
               <label for="world-name-input">Nome do Mundo</label>
               <input id="world-name-input" type="text" maxlength="32" value="Novo Mundo" placeholder="Ex: Vale das Montanhas" />
+            </div>
+            <div class="field-group">
+              <label for="world-mode-select">Modo de Jogo</label>
+              <select id="world-mode-select">
+                <option value="survival">Sobrevivência (Vida, Fome, Mobs e Mineração)</option>
+                <option value="creative">Criativo (Sem Dano e Quebra Instantânea)</option>
+              </select>
             </div>
             <div class="field-group">
               <label for="world-seed-input">Semente Procedural</label>
@@ -79,14 +110,19 @@
         </div>
       </section>
 
-      <!-- Modal de Inventário Completo -->
+      <!-- Modal de Inventário Completo e Craft -->
       <section id="inventory-screen" class="overlay-screen hidden">
         <div class="panel inventory-panel">
           <div class="panel-header">
-            <h2>Inventário de Recursos</h2>
+            <h2>Inventário &amp; Fabricação (Craft)</h2>
             <button id="close-inventory-btn" type="button" class="btn btn-secondary">Fechar (E)</button>
           </div>
-          <p class="help-text">Clique em um item para atribuí-lo ao slot selecionado na barra inferior. Quebre blocos para coletar recursos.</p>
+          <p class="help-text">Clique em um item abaixo para equipá-lo no slot ativo da hotbar, ou fabrique ferramentas e tochas usando seus recursos.</p>
+          <div class="crafting-section">
+            <h3>Fabricação Rápida</h3>
+            <div id="crafting-list" class="crafting-list"></div>
+          </div>
+          <h3 class="inventory-subtitle">Seus Itens</h3>
           <div id="inventory-grid" class="inventory-grid"></div>
         </div>
       </section>

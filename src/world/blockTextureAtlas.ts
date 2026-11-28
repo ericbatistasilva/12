@@ -17,7 +17,7 @@ export interface UvRect {
 export type BlockFaceKind = 'top' | 'side' | 'bottom';
 
 const TILE_PX = 64;
-const ATLAS_COLS = 4;
+const ATLAS_COLS = 5;
 const ATLAS_ROWS = 4;
 
 type AtlasTileKey =
@@ -34,23 +34,33 @@ type AtlasTileKey =
   | 'glass'
   | 'leaves'
   | 'tall_grass'
-  | 'flower';
+  | 'flower'
+  | 'coal_ore'
+  | 'iron_ore'
+  | 'gold_ore'
+  | 'diamond_ore'
+  | 'torch';
 
 const ATLAS_CELLS: Record<AtlasTileKey, { col: number; row: number }> = {
   grass_top: { col: 0, row: 0 },
   grass_side: { col: 1, row: 0 },
   dirt: { col: 2, row: 0 },
   stone: { col: 3, row: 0 },
+  coal_ore: { col: 4, row: 0 },
   sand: { col: 0, row: 1 },
   wood_top: { col: 1, row: 1 },
   wood_side: { col: 2, row: 1 },
   planks: { col: 3, row: 1 },
+  iron_ore: { col: 4, row: 1 },
   cobblestone: { col: 0, row: 2 },
   water: { col: 1, row: 2 },
   glass: { col: 2, row: 2 },
   leaves: { col: 3, row: 2 },
+  gold_ore: { col: 4, row: 2 },
   tall_grass: { col: 0, row: 3 },
-  flower: { col: 1, row: 3 }
+  flower: { col: 1, row: 3 },
+  diamond_ore: { col: 2, row: 3 },
+  torch: { col: 3, row: 3 }
 };
 
 function parseHexRgb(hex: string): [number, number, number] {
@@ -152,6 +162,36 @@ function renderTileRgb(key: AtlasTileKey, baseSeed: number, size: number): Uint8
           b = stone[2] * (1 + mod);
           break;
         }
+        case 'coal_ore':
+        case 'iron_ore':
+        case 'gold_ore':
+        case 'diamond_ore': {
+          const baseMod = n1 * 0.13 + n2 * 0.08 + jitter;
+          r = stone[0] * (1 + baseMod);
+          g = stone[1] * (1 + baseMod);
+          b = stone[2] * (1 + baseMod);
+          const vein = fineNoise.fbm(u * 7.5 + 3.1, v * 7.5 + 1.7, 2);
+          if (vein > 0.28) {
+            if (key === 'coal_ore') {
+              r = 28;
+              g = 30;
+              b = 34;
+            } else if (key === 'iron_ore') {
+              r = 216;
+              g = 180;
+              b = 148;
+            } else if (key === 'gold_ore') {
+              r = 250;
+              g = 204;
+              b = 28;
+            } else {
+              r = 56;
+              g = 224;
+              b = 248;
+            }
+          }
+          break;
+        }
         case 'sand': {
           const grainRipple = Math.sin((u * 3 + v * 2 + n2 * 1.2) * Math.PI * 2) * 0.035;
           const mod = n1 * 0.09 + jitter * 1.2 + grainRipple;
@@ -207,11 +247,11 @@ function renderTileRgb(key: AtlasTileKey, baseSeed: number, size: number): Uint8
           break;
         }
         case 'water': {
-          const ripple = Math.sin((u * 5 + n2 * 1.5) * Math.PI * 2) * 0.06 + n1 * 0.06;
-          r = water[0] * (1 + ripple * 0.7);
-          g = water[1] * (1 + ripple * 0.9);
-          b = water[2] * (1 + ripple);
-          a = 205;
+          const ripple = Math.sin((u * 6 + n2 * 1.6) * Math.PI * 2) * 0.08 + n1 * 0.07;
+          r = water[0] * (0.85 + ripple * 0.6);
+          g = water[1] * (1.02 + ripple * 0.85);
+          b = water[2] * (1.1 + ripple);
+          a = 200;
           break;
         }
         case 'glass': {
@@ -268,6 +308,27 @@ function renderTileRgb(key: AtlasTileKey, baseSeed: number, size: number): Uint8
           }
           break;
         }
+        case 'torch': {
+          const stick = Math.abs(u - 0.5) < 0.075 && v >= 0.32 && v <= 0.96;
+          const flame = Math.hypot((u - 0.5) * 2.6, (v - 0.24) * 2.2) < 0.28;
+          if (flame) {
+            r = 255;
+            g = v < 0.22 ? 245 : 178;
+            b = v < 0.2 ? 120 : 32;
+            a = 255;
+          } else if (stick) {
+            r = 146;
+            g = 94;
+            b = 48;
+            a = 255;
+          } else {
+            r = 0;
+            g = 0;
+            b = 0;
+            a = 0;
+          }
+          break;
+        }
       }
 
       out[idx] = clampByte(r);
@@ -308,6 +369,16 @@ function resolveAtlasTileKey(blockId: BlockTypeId | number, faceKind: BlockFaceK
       return 'tall_grass';
     case BlockId.FLOWER:
       return 'flower';
+    case BlockId.COAL_ORE:
+      return 'coal_ore';
+    case BlockId.IRON_ORE:
+      return 'iron_ore';
+    case BlockId.GOLD_ORE:
+      return 'gold_ore';
+    case BlockId.DIAMOND_ORE:
+      return 'diamond_ore';
+    case BlockId.TORCH:
+      return 'torch';
     default:
       return 'stone';
   }

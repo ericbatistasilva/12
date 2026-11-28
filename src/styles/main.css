@@ -474,3 +474,139 @@ body,
   gap: 8px;
   cursor: pointer;
 }
+
+/* Sobrevivência, Mineração, Craft e Dano */
+#hurt-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  background: radial-gradient(circle, transparent 55%, rgba(220, 38, 38, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+#mining-progress-wrap {
+  position: fixed;
+  top: calc(50% + 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 68px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 16;
+}
+
+#mining-progress-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #facc15, #f97316);
+}
+
+.survival-bars {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 8px;
+  pointer-events: none;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-track {
+  width: 82px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.status-fill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.15s ease;
+}
+
+.health-fill {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+.hunger-fill {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.oxygen-fill {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.block-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.crafting-section {
+  margin-bottom: 14px;
+}
+
+.crafting-section h3,
+.inventory-subtitle {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.crafting-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 8px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.craft-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 184, 218, 0.25);
+  background: rgba(30, 41, 59, 0.85);
+  color: var(--text-main);
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+}
+
+.craft-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.craft-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.craft-req {
+  font-size: 11px;
+  color: var(--text-muted);
+}
