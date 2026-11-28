@@ -5,6 +5,7 @@ import {
   WorldMetadata
 } from '../core/gameState.js';
 import { CHUNK_SIZE_X, CHUNK_SIZE_Z, WORLD_HEIGHT } from '../core/types.js';
+import { normalizeQualityPreset } from '../engine/visualPipeline.js';
 
 export const WORLD_SAVE_VERSION = 1;
 const WORLDS_INDEX_KEY = 'blockworld.worlds.index.v1';
@@ -146,9 +147,10 @@ export class WorldStorage {
     try {
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       return {
+        quality: normalizeQualityPreset(parsed.quality ?? DEFAULT_GAME_SETTINGS.quality),
         renderDistance:
           typeof parsed.renderDistance === 'number'
-            ? Math.max(2, Math.min(5, Math.floor(parsed.renderDistance)))
+            ? Math.max(1, Math.min(5, Math.floor(parsed.renderDistance)))
             : DEFAULT_GAME_SETTINGS.renderDistance,
         fov:
           typeof parsed.fov === 'number'

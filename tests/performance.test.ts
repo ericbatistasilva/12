@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BlockId, CHUNK_SIZE_X, CHUNK_SIZE_Z, WORLD_HEIGHT } from '../src/core/types.js';
+import { DEFAULT_GAME_SETTINGS } from '../src/core/gameState.js';
 import { getQualityProfile, normalizeQualityPreset } from '../src/engine/visualPipeline.js';
 import { buildChunkGeometries } from '../src/world/chunkMeshBuilder.js';
 import { ChunkManager } from '../src/world/chunkManager.js';
 import { WorldGenerator } from '../src/world/worldGenerator.js';
+import { WorldStorage } from '../src/persistence/worldStorage.js';
 
 test('eco quality preset is configured for very weak PCs', () => {
   const eco = getQualityProfile(normalizeQualityPreset('eco'));
@@ -55,4 +57,29 @@ test('ChunkManager slices chunk generation per frame and caches border lookups',
   const b1 = mgr.getBlockAt(500, 10, 500);
   const b2 = mgr.getBlockAt(500, 10, 500);
   assert.equal(b1, b2);
+});
+
+test('WorldStorage preserves eco quality preset and renderDistance=1', () => {
+  const memory = new Map<string, string>();
+  const storage = new WorldStorage({
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => {
+      memory.set(k, v);
+    },
+    removeItem: (k) => {
+      memory.delete(k);
+    }
+  });
+
+  storage.saveSettings({
+    ...DEFAULT_GAME_SETTINGS,
+    quality: 'eco',
+    renderDistance: 1,
+    shadows: false
+  });
+
+  const loaded = storage.loadSettings();
+  assert.equal(loaded.quality, 'eco');
+  assert.equal(loaded.renderDistance, 1);
+  assert.equal(loaded.shadows, false);
 });

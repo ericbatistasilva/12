@@ -13,7 +13,7 @@ import { DEFAULT_GAME_SETTINGS, SavedWorldData } from '../src/core/gameState.js'
 import { WorldGenerator } from '../src/world/worldGenerator.js';
 import { raycastBlocks } from '../src/building/blockInteraction.js';
 import { PlayerController } from '../src/player/playerController.js';
-import { WorldStorage } from '../src/persistence/worldStorage.js';
+import { WORLD_SAVE_VERSION, WorldStorage } from '../src/persistence/worldStorage.js';
 import { InventoryManager } from '../src/inventory/inventoryManager.js';
 import { blockIntersectsAABB, collidesWithWorld, createPlayerAABB } from '../src/physics/collision.js';
 import { getBlockFaceUvRect } from '../src/world/blockTextureAtlas.js';
@@ -93,10 +93,13 @@ test('2. physics and block collision behavior', () => {
   assert.ok(player.position.y >= 4.99);
   assert.equal(player.grounded, true);
 
-  const playerBox = createPlayerAABB(player.position);
-  assert.equal(blockIntersectsAABB(0, 4, 0, playerBox), true);
-  assert.equal(blockIntersectsAABB(3, 10, 3, playerBox), false);
-  assert.equal(collidesWithWorld(playerBox, world), true);
+  const standingBox = createPlayerAABB(player.position);
+  assert.equal(collidesWithWorld(standingBox, world), false);
+
+  const overlappingBox = createPlayerAABB({ x: 0.5, y: 4.5, z: 0.5 });
+  assert.equal(blockIntersectsAABB(0, 4, 0, overlappingBox), true);
+  assert.equal(blockIntersectsAABB(3, 10, 3, overlappingBox), false);
+  assert.equal(collidesWithWorld(overlappingBox, world), true);
 });
 
 test('3. block mining and placement raycast target resolution', () => {
@@ -133,18 +136,18 @@ test('3. block mining and placement raycast target resolution', () => {
 
 test('4. inventory slots, hotbar selection, and block definitions', () => {
   const inventory = new InventoryManager();
-  assert.ok(inventory.hotbar.length > 0);
-  assert.equal(inventory.selectedIndex, 0);
+  assert.ok(inventory.hotbarBlockIds.length > 0);
+  assert.equal(inventory.selectedHotbarIndex, 0);
 
-  inventory.selectSlot(2);
-  assert.equal(inventory.selectedIndex, 2);
+  inventory.setSelectedHotbarIndex(2);
+  assert.equal(inventory.selectedHotbarIndex, 2);
 
-  inventory.cycleSlot(1);
-  assert.equal(inventory.selectedIndex, 3);
+  inventory.cycleHotbarSelection(1);
+  assert.equal(inventory.selectedHotbarIndex, 3);
 
-  const selected = inventory.getSelectedBlock();
+  const selected = inventory.getSelectedBlockId();
   assert.ok(selected !== BlockId.AIR);
-  assert.equal(inventory.consumeSelectedBlock(), true);
+  assert.equal(inventory.consumeItem(selected, 1), true);
 
   assert.equal(getBlockDefinition(BlockId.AIR).solid, false);
   assert.equal(getBlockDefinition(BlockId.WATER).solid, false);
@@ -171,37 +174,38 @@ test('5. world persistence and integrity across save and load', () => {
   const gen = new WorldGenerator('persist-seed');
   const spawn = gen.findSafeSpawn(0, 0);
   const chunkBlocks = gen.generateChunkBlocks(0, 0);
-  const now = 1700000000000;
+  setBlockInChunk(chunkBlocks, 2, 4, 2, BlockId.PLANKS);
+  const nowIso = new Date(1700000000000).toISOString();
 
   const worldData: SavedWorldData = {
+    version: WORLD_SAVE_VERSION,
     meta: {
       id: 'mundo-persistente-1',
       name: 'Mundo Persistente',
       seed: 'persist-seed',
-      createdAt: now,
-      lastPlayedAt: now
-    },
-    player: {
-      position: { x: spawn.x, y: spawn.y, z: spawn.z },
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      playerPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
       yaw: 0,
       pitch: 0
     },
-    inventory: {
-      selectedSlot: 0,
-      slots: [
-        { blockId: BlockId.GRASS, count: 16 },
-        { blockId: BlockId.STONE, count: 32 }
-      ]
-    },
-    settings: { ...DEFAULT_GAME_SETTINGS },
-    chunkEdits: {
-      '0,0': {
-        '2,4,2': BlockId.PLANKS
+    inventory: [
+      { blockId: BlockId.GRASS, count: 16 },
+      { blockId: BlockId.STONE, count: 32 }
+    ],
+    hotbarBlockIds: [BlockId.GRASS, BlockId.STONE],
+    selectedHotbarIndex: 0,
+    modifiedChunks: [
+      {
+        cx: 0,
+        cz: 0,
+        blocks: Array.from(chunkBlocks)
       }
-    }
+    ]
   };
 
-  storage.saveWorld(worldData);
+  const saveResult = storage.saveWorld(worldData);
+  assert.equal(saveResult.ok, true);
 
   const worlds = storage.listWorlds();
   assert.equal(worlds.length, 1);
@@ -211,8 +215,10 @@ test('5. world persistence and integrity across save and load', () => {
   assert.ok(loaded !== null);
   assert.equal(loaded.meta.name, 'Mundo Persistente');
   assert.equal(loaded.meta.seed, 'persist-seed');
-  assert.equal(loaded.chunkEdits['0,0']?.['2,4,2'], BlockId.PLANKS);
-  assert.ok(Array.from(chunkBlocks).length === CHUNK_SIZE_X * WORLD_HEIGHT * CHUNK_SIZE_Z);
+  assert.equal(loaded.modifiedChunks.length, 1);
+  const loadedIdx = 4 * CHUNK_SIZE_X * CHUNK_SIZE_Z + 2 * CHUNK_SIZE_X + 2;
+  assert.equal(loaded.modifiedChunks[0]?.blocks[loadedIdx], BlockId.PLANKS);
+  assert.equal(loaded.modifiedChunks[0]?.blocks.length, CHUNK_SIZE_X * WORLD_HEIGHT * CHUNK_SIZE_Z);
 });
 
 test('6. atlas UV rectangles are valid and differentiate top vs side faces', () => {
@@ -257,6 +263,7 @@ test('7. buildChunkGeometries produces aligned animation kind and weight attribu
   const blocksHigh = new Uint8Array(CHUNK_SIZE_X * WORLD_HEIGHT * CHUNK_SIZE_Z);
   setBlockInChunk(blocksHigh, 3, 40, 3, BlockId.WATER);
   setBlockInChunk(blocksHigh, 4, 42, 4, BlockId.LEAVES);
+  setBlockInChunk(blocksHigh, 6, 42, 6, BlockId.GLASS);
 
   const emptyLookup = { getBlockAt: () => BlockId.AIR };
   const resLow = buildChunkGeometries(0, 0, blocksLow, emptyLookup);
