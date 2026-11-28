@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GameSettings } from '../core/gameState.js';
+import { getBlockDefinition } from '../core/types.js';
 import { TargetBlockHit } from '../building/blockInteraction.js';
 import { BlockAtlasResources, createBlockTextureAtlas } from '../world/blockTextureAtlas.js';
 import { DayNightCycle, DayNightState } from './dayNightCycle.js';
@@ -30,6 +31,8 @@ export class GameEngine {
   private readonly fog: THREE.FogExp2;
   private readonly selectionBox: THREE.LineSegments;
   private readonly skyDome: SkyDomeRig;
+  private readonly heldItemMesh: THREE.Mesh;
+  private readonly heldItemMat: THREE.MeshStandardMaterial;
 
   private readonly uTime = { value: 0 };
   private readonly uWaterAmp = { value: 0.035 };
@@ -48,6 +51,9 @@ export class GameEngine {
   private userFogEnabled = true;
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
+  private lastHeldItemId = -1;
+  private walkBobPhase = 0;
+  private swingPhase = 0;
 
   constructor(canvas: HTMLCanvasElement, initialSettings: GameSettings, atlasSeed = 1337) {
     this.canvas = canvas;
@@ -85,6 +91,15 @@ export class GameEngine {
     const width = window.innerWidth || 800;
     const height = window.innerHeight || 600;
     this.camera = new THREE.PerspectiveCamera(initialSettings.fov, width / height, 0.1, profile.cameraFar);
+    this.scene.add(this.camera);
+
+    // Mão / item em primeira pessoa (estilo Minecraft)
+    const heldGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+    this.heldItemMat = new THREE.MeshStandardMaterial({ color: 0xc28f52, roughness: 0.8 });
+    this.heldItemMesh = new THREE.Mesh(heldGeo, this.heldItemMat);
+    this.heldItemMesh.position.set(0.42, -0.34, -0.62);
+    this.heldItemMesh.rotation.set(0.22, -0.55, 0.1);
+    this.camera.add(this.heldItemMesh);
 
     this.skyDome = createAtmosphericSkyDome(profile);
     this.scene.add(this.skyDome.mesh);
@@ -118,6 +133,8 @@ export class GameEngine {
 
     this.opaqueMaterial = new THREE.MeshStandardMaterial({
       map: this.atlas.map,
+      bumpMap: profile.preset === 'balanced' || profile.preset === 'ultra' ? this.atlas.bumpMap : null,
+      bumpScale: profile.preset === 'ultra' ? 0.055 : 0.032,
       vertexColors: true,
       roughness: profile.opaqueRoughness,
       metalness: profile.opaqueMetalness
@@ -213,6 +230,9 @@ export class GameEngine {
     this.skyDome.uniforms.uCloudOctaves.value = profile.enableClouds ? profile.cloudOctaves : 0;
     this.skyDome.mesh.scale.setScalar(profile.cameraFar * 0.85);
 
+    const useBump = profile.preset === 'balanced' || profile.preset === 'ultra';
+    this.opaqueMaterial.bumpMap = useBump ? this.atlas.bumpMap : null;
+    this.opaqueMaterial.bumpScale = profile.preset === 'ultra' ? 0.055 : 0.032;
     this.opaqueMaterial.roughness = profile.opaqueRoughness;
     this.opaqueMaterial.metalness = profile.opaqueMetalness;
     this.opaqueMaterial.needsUpdate = true;
@@ -247,6 +267,39 @@ export class GameEngine {
 
     this.camera.fov = settings.fov;
     this.camera.updateProjectionMatrix();
+  }
+
+  triggerHandSwing(): void {
+    this.swingPhase = 1.0;
+  }
+
+  updateHeldItemVisual(itemId: number, dt: number, movedDist: number, isMining: boolean): void {
+    if (itemId !== this.lastHeldItemId) {
+      this.lastHeldItemId = itemId;
+      const def = getBlockDefinition(itemId);
+      this.heldItemMat.color.set(def.colors.top || '#d4a373');
+      if (def.toolKind) {
+        this.heldItemMesh.scale.set(0.32, 1.45, 0.32);
+      } else {
+        this.heldItemMesh.scale.set(1.0, 1.0, 1.0);
+      }
+    }
+
+    if (movedDist > 0.005) {
+      this.walkBobPhase += dt * 10.5;
+    }
+    if (isMining) {
+      this.swingPhase = Math.max(this.swingPhase, Math.abs(Math.sin(this.uTime.value * 14.0)));
+    } else if (this.swingPhase > 0) {
+      this.swingPhase = Math.max(0, this.swingPhase - dt * 5.2);
+    }
+
+    const bobX = Math.cos(this.walkBobPhase) * 0.018;
+    const bobY = Math.abs(Math.sin(this.walkBobPhase)) * 0.022;
+    const swing = Math.sin(this.swingPhase * Math.PI);
+
+    this.heldItemMesh.position.set(0.42 + bobX - swing * 0.08, -0.34 - bobY - swing * 0.06, -0.62 - swing * 0.09);
+    this.heldItemMesh.rotation.set(0.22 - swing * 0.75, -0.55 + swing * 0.25, 0.1 + swing * 0.25);
   }
 
   updateDayNight(deltaSeconds: number): DayNightState {
@@ -355,6 +408,8 @@ export class GameEngine {
   dispose(): void {
     this.opaqueMaterial.dispose();
     this.transparentMaterial.dispose();
+    this.heldItemMesh.geometry.dispose();
+    this.heldItemMat.dispose();
     this.skyDome.dispose();
     this.atlas.dispose();
     this.selectionBox.geometry.dispose();

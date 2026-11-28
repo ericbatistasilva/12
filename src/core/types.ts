@@ -27,12 +27,21 @@ export const BlockId = {
   WOOD_SHOVEL: 25,
   WOOD_SWORD: 26,
   STONE_SWORD: 27,
-  IRON_SWORD: 28
+  IRON_SWORD: 28,
+  BEDROCK: 29,
+  CRAFTING_TABLE: 30,
+  FURNACE: 31,
+  STICK: 32,
+  IRON_INGOT: 33,
+  GOLD_INGOT: 34,
+  COOKED_MEAT: 35,
+  DIAMOND_PICKAXE: 36,
+  DIAMOND_SWORD: 37
 } as const;
 
 export type BlockTypeId = (typeof BlockId)[keyof typeof BlockId];
 
-export type BlockCategory = 'terrain' | 'building' | 'nature' | 'fluid' | 'ore' | 'food' | 'tool';
+export type BlockCategory = 'terrain' | 'building' | 'nature' | 'fluid' | 'ore' | 'food' | 'tool' | 'material';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'sword';
 
 export interface BlockDefinition {
@@ -41,6 +50,8 @@ export interface BlockDefinition {
   solid: boolean;
   transparent: boolean;
   placeable?: boolean;
+  unbreakable?: boolean;
+  hasGravity?: boolean;
   selectableInHotbar: boolean;
   collectible: boolean;
   dropId: BlockTypeId | null;
@@ -52,9 +63,10 @@ export interface BlockDefinition {
   };
   hardness: number;
   preferredTool?: ToolKind;
-  minToolTier?: number; // 0 = mão, 1 = madeira, 2 = pedra, 3 = ferro
+  minToolTier?: number; // 0 = mão, 1 = madeira, 2 = pedra, 3 = ferro, 4 = diamante
   toolKind?: ToolKind;
   toolTier?: number;
+  maxDurability?: number;
   miningSpeed?: number;
   attackDamage?: number;
   foodHunger?: number;
@@ -65,6 +77,7 @@ export interface BlockDefinition {
 export interface CraftingRecipe {
   id: string;
   name: string;
+  category: 'craft' | 'smelt';
   outputId: BlockTypeId;
   outputCount: number;
   ingredients: ReadonlyArray<{ blockId: BlockTypeId; count: number }>;
@@ -105,7 +118,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.DIRT,
     category: 'terrain',
-    colors: { top: '#58a832', side: '#7c5230', bottom: '#6d4728' },
+    colors: { top: '#5fb83b', side: '#835a38', bottom: '#724d2f' },
     hardness: 0.65,
     preferredTool: 'shovel'
   },
@@ -119,7 +132,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.DIRT,
     category: 'terrain',
-    colors: { top: '#7c5230', side: '#7c5230', bottom: '#6d4728' },
+    colors: { top: '#835a38', side: '#835a38', bottom: '#724d2f' },
     hardness: 0.55,
     preferredTool: 'shovel'
   },
@@ -133,7 +146,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.COBBLESTONE,
     category: 'terrain',
-    colors: { top: '#80848a', side: '#767a80', bottom: '#686c73' },
+    colors: { top: '#85898f', side: '#7d8187', bottom: '#6f737a' },
     hardness: 1.8,
     preferredTool: 'pickaxe',
     minToolTier: 1
@@ -144,11 +157,12 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     solid: true,
     transparent: false,
     placeable: true,
+    hasGravity: true,
     selectableInHotbar: true,
     collectible: true,
     dropId: BlockId.SAND,
     category: 'terrain',
-    colors: { top: '#e5d38c', side: '#d8c376', bottom: '#c7b060' },
+    colors: { top: '#e7d694', side: '#dbc77f', bottom: '#cab468' },
     hardness: 0.5,
     preferredTool: 'shovel'
   },
@@ -162,7 +176,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: false,
     dropId: null,
     category: 'fluid',
-    colors: { top: '#2b82d9', side: '#2470bf', bottom: '#1d5b9e' },
+    colors: { top: '#2b88e6', side: '#2475c7', bottom: '#1c60a6' },
     hardness: 0
   },
   [BlockId.WOOD]: {
@@ -175,7 +189,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.WOOD,
     category: 'nature',
-    colors: { top: '#a87d4b', side: '#5c3b1e', bottom: '#9b7040' },
+    colors: { top: '#b08652', side: '#664324', bottom: '#9e7442' },
     hardness: 1.4,
     preferredTool: 'axe'
   },
@@ -189,7 +203,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.LEAVES,
     category: 'nature',
-    colors: { top: '#3f9629', side: '#358222', bottom: '#2b6d1b' },
+    colors: { top: '#43a02d', side: '#398c25', bottom: '#2f751d' },
     hardness: 0.25
   },
   [BlockId.PLANKS]: {
@@ -202,7 +216,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.PLANKS,
     category: 'building',
-    colors: { top: '#be8e52', side: '#b48347', bottom: '#a2733b' },
+    colors: { top: '#c49456', side: '#b8884c', bottom: '#a6783e' },
     hardness: 1.1,
     preferredTool: 'axe'
   },
@@ -216,7 +230,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     collectible: true,
     dropId: BlockId.COBBLESTONE,
     category: 'building',
-    colors: { top: '#6d7075', side: '#62656a', bottom: '#54575c' },
+    colors: { top: '#74787e', side: '#686c72', bottom: '#5b5f65' },
     hardness: 1.9,
     preferredTool: 'pickaxe',
     minToolTier: 1
@@ -303,7 +317,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     colors: { top: '#bfa13b', side: '#facc15', bottom: '#767a80' },
     hardness: 3.1,
     preferredTool: 'pickaxe',
-    minToolTier: 2
+    minToolTier: 3
   },
   [BlockId.DIAMOND_ORE]: {
     id: BlockId.DIAMOND_ORE,
@@ -336,7 +350,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
   },
   [BlockId.RAW_MEAT]: {
     id: BlockId.RAW_MEAT,
-    name: 'Carne',
+    name: 'Carne Crua',
     solid: false,
     transparent: false,
     placeable: false,
@@ -346,9 +360,9 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     category: 'food',
     colors: { top: '#dc2626', side: '#991b1b', bottom: '#7f1d1d' },
     hardness: 0,
-    foodHunger: 6,
-    foodHealth: 3,
-    icon: '🍖'
+    foodHunger: 3,
+    foodHealth: 1,
+    icon: '🥩'
   },
   [BlockId.APPLE]: {
     id: BlockId.APPLE,
@@ -380,6 +394,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'pickaxe',
     toolTier: 1,
+    maxDurability: 60,
     miningSpeed: 3.0,
     attackDamage: 3,
     icon: '⛏️'
@@ -398,6 +413,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'pickaxe',
     toolTier: 2,
+    maxDurability: 132,
     miningSpeed: 4.8,
     attackDamage: 4,
     icon: '⛏️'
@@ -416,6 +432,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'pickaxe',
     toolTier: 3,
+    maxDurability: 251,
     miningSpeed: 7.0,
     attackDamage: 5,
     icon: '⛏️'
@@ -434,6 +451,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'axe',
     toolTier: 1,
+    maxDurability: 60,
     miningSpeed: 3.2,
     attackDamage: 4,
     icon: '🪓'
@@ -452,6 +470,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'axe',
     toolTier: 2,
+    maxDurability: 132,
     miningSpeed: 5.0,
     attackDamage: 5,
     icon: '🪓'
@@ -470,6 +489,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'shovel',
     toolTier: 1,
+    maxDurability: 60,
     miningSpeed: 3.5,
     attackDamage: 2,
     icon: '🥄'
@@ -488,6 +508,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'sword',
     toolTier: 1,
+    maxDurability: 60,
     miningSpeed: 1.5,
     attackDamage: 5,
     icon: '🗡️'
@@ -506,6 +527,7 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'sword',
     toolTier: 2,
+    maxDurability: 132,
     miningSpeed: 1.5,
     attackDamage: 7,
     icon: '⚔️'
@@ -524,8 +546,150 @@ export const BLOCK_DEFINITIONS: Record<BlockTypeId, BlockDefinition> = {
     hardness: 0,
     toolKind: 'sword',
     toolTier: 3,
+    maxDurability: 251,
     miningSpeed: 1.5,
     attackDamage: 10,
+    icon: '⚔️'
+  },
+  [BlockId.BEDROCK]: {
+    id: BlockId.BEDROCK,
+    name: 'Rocha Matriz (Bedrock)',
+    solid: true,
+    transparent: false,
+    placeable: false,
+    unbreakable: true,
+    selectableInHotbar: false,
+    collectible: false,
+    dropId: null,
+    category: 'terrain',
+    colors: { top: '#2b2d31', side: '#1f2023', bottom: '#17181a' },
+    hardness: 9999
+  },
+  [BlockId.CRAFTING_TABLE]: {
+    id: BlockId.CRAFTING_TABLE,
+    name: 'Bancada de Trabalho',
+    solid: true,
+    transparent: false,
+    placeable: true,
+    selectableInHotbar: true,
+    collectible: true,
+    dropId: BlockId.CRAFTING_TABLE,
+    category: 'building',
+    colors: { top: '#b88346', side: '#8d5d2f', bottom: '#7a4e26' },
+    hardness: 1.2,
+    preferredTool: 'axe',
+    icon: '🧰'
+  },
+  [BlockId.FURNACE]: {
+    id: BlockId.FURNACE,
+    name: 'Fornalha',
+    solid: true,
+    transparent: false,
+    placeable: true,
+    selectableInHotbar: true,
+    collectible: true,
+    dropId: BlockId.FURNACE,
+    category: 'building',
+    colors: { top: '#6d7178', side: '#585c63', bottom: '#4c5056' },
+    hardness: 2.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    icon: '♨️'
+  },
+  [BlockId.STICK]: {
+    id: BlockId.STICK,
+    name: 'Graveto',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: false,
+    collectible: true,
+    dropId: BlockId.STICK,
+    category: 'material',
+    colors: { top: '#a87640', side: '#85592b', bottom: '#6b451f' },
+    hardness: 0,
+    icon: '🪵'
+  },
+  [BlockId.IRON_INGOT]: {
+    id: BlockId.IRON_INGOT,
+    name: 'Lingote de Ferro',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: false,
+    collectible: true,
+    dropId: BlockId.IRON_INGOT,
+    category: 'material',
+    colors: { top: '#e2e8f0', side: '#cbd5e1', bottom: '#94a3b8' },
+    hardness: 0,
+    icon: '⬜'
+  },
+  [BlockId.GOLD_INGOT]: {
+    id: BlockId.GOLD_INGOT,
+    name: 'Lingote de Ouro',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: false,
+    collectible: true,
+    dropId: BlockId.GOLD_INGOT,
+    category: 'material',
+    colors: { top: '#fde047', side: '#eab308', bottom: '#ca8a04' },
+    hardness: 0,
+    icon: '🟨'
+  },
+  [BlockId.COOKED_MEAT]: {
+    id: BlockId.COOKED_MEAT,
+    name: 'Carne Assada',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: true,
+    collectible: true,
+    dropId: BlockId.COOKED_MEAT,
+    category: 'food',
+    colors: { top: '#92400e', side: '#78350f', bottom: '#451a03' },
+    hardness: 0,
+    foodHunger: 8,
+    foodHealth: 5,
+    icon: '🍖'
+  },
+  [BlockId.DIAMOND_PICKAXE]: {
+    id: BlockId.DIAMOND_PICKAXE,
+    name: 'Picareta Diamante',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: true,
+    collectible: true,
+    dropId: null,
+    category: 'tool',
+    colors: { top: '#22d3ee', side: '#06b6d4', bottom: '#0e7490' },
+    hardness: 0,
+    toolKind: 'pickaxe',
+    toolTier: 4,
+    maxDurability: 500,
+    miningSpeed: 9.5,
+    attackDamage: 6,
+    icon: '⛏️'
+  },
+  [BlockId.DIAMOND_SWORD]: {
+    id: BlockId.DIAMOND_SWORD,
+    name: 'Espada Diamante',
+    solid: false,
+    transparent: false,
+    placeable: false,
+    selectableInHotbar: true,
+    collectible: true,
+    dropId: null,
+    category: 'tool',
+    colors: { top: '#67e8f9', side: '#06b6d4', bottom: '#0e7490' },
+    hardness: 0,
+    toolKind: 'sword',
+    toolTier: 4,
+    maxDurability: 500,
+    miningSpeed: 1.6,
+    attackDamage: 14,
     icon: '⚔️'
   }
 };
@@ -534,96 +698,199 @@ export const CRAFTING_RECIPES: ReadonlyArray<CraftingRecipe> = [
   {
     id: 'planks',
     name: 'Tábuas (x4)',
+    category: 'craft',
     outputId: BlockId.PLANKS,
     outputCount: 4,
     ingredients: [{ blockId: BlockId.WOOD, count: 1 }]
   },
   {
+    id: 'sticks',
+    name: 'Gravetos (x4)',
+    category: 'craft',
+    outputId: BlockId.STICK,
+    outputCount: 4,
+    ingredients: [{ blockId: BlockId.PLANKS, count: 2 }]
+  },
+  {
+    id: 'crafting_table',
+    name: 'Bancada de Trabalho',
+    category: 'craft',
+    outputId: BlockId.CRAFTING_TABLE,
+    outputCount: 1,
+    ingredients: [{ blockId: BlockId.PLANKS, count: 4 }]
+  },
+  {
+    id: 'furnace',
+    name: 'Fornalha',
+    category: 'craft',
+    outputId: BlockId.FURNACE,
+    outputCount: 1,
+    ingredients: [{ blockId: BlockId.COBBLESTONE, count: 8 }]
+  },
+  {
     id: 'torch',
     name: 'Tocha (x4)',
+    category: 'craft',
     outputId: BlockId.TORCH,
     outputCount: 4,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 1 },
+      { blockId: BlockId.STICK, count: 1 },
       { blockId: BlockId.COAL_ORE, count: 1 }
     ]
   },
   {
     id: 'wood_pickaxe',
     name: 'Picareta de Madeira',
+    category: 'craft',
     outputId: BlockId.WOOD_PICKAXE,
     outputCount: 1,
-    ingredients: [{ blockId: BlockId.PLANKS, count: 3 }]
+    ingredients: [
+      { blockId: BlockId.PLANKS, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
+    ]
   },
   {
     id: 'stone_pickaxe',
     name: 'Picareta de Pedra',
+    category: 'craft',
     outputId: BlockId.STONE_PICKAXE,
     outputCount: 1,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 2 },
-      { blockId: BlockId.COBBLESTONE, count: 3 }
+      { blockId: BlockId.COBBLESTONE, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
     ]
   },
   {
     id: 'iron_pickaxe',
     name: 'Picareta de Ferro',
+    category: 'craft',
     outputId: BlockId.IRON_PICKAXE,
     outputCount: 1,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 2 },
-      { blockId: BlockId.IRON_ORE, count: 3 }
+      { blockId: BlockId.IRON_INGOT, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
+    ]
+  },
+  {
+    id: 'diamond_pickaxe',
+    name: 'Picareta de Diamante',
+    category: 'craft',
+    outputId: BlockId.DIAMOND_PICKAXE,
+    outputCount: 1,
+    ingredients: [
+      { blockId: BlockId.DIAMOND_ORE, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
     ]
   },
   {
     id: 'wood_axe',
     name: 'Machado de Madeira',
+    category: 'craft',
     outputId: BlockId.WOOD_AXE,
     outputCount: 1,
-    ingredients: [{ blockId: BlockId.PLANKS, count: 3 }]
+    ingredients: [
+      { blockId: BlockId.PLANKS, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
+    ]
   },
   {
     id: 'stone_axe',
     name: 'Machado de Pedra',
+    category: 'craft',
     outputId: BlockId.STONE_AXE,
     outputCount: 1,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 2 },
-      { blockId: BlockId.COBBLESTONE, count: 3 }
+      { blockId: BlockId.COBBLESTONE, count: 3 },
+      { blockId: BlockId.STICK, count: 2 }
     ]
   },
   {
     id: 'wood_shovel',
     name: 'Pá de Madeira',
+    category: 'craft',
     outputId: BlockId.WOOD_SHOVEL,
     outputCount: 1,
-    ingredients: [{ blockId: BlockId.PLANKS, count: 2 }]
+    ingredients: [
+      { blockId: BlockId.PLANKS, count: 1 },
+      { blockId: BlockId.STICK, count: 2 }
+    ]
   },
   {
     id: 'wood_sword',
     name: 'Espada de Madeira',
+    category: 'craft',
     outputId: BlockId.WOOD_SWORD,
     outputCount: 1,
-    ingredients: [{ blockId: BlockId.PLANKS, count: 3 }]
+    ingredients: [
+      { blockId: BlockId.PLANKS, count: 2 },
+      { blockId: BlockId.STICK, count: 1 }
+    ]
   },
   {
     id: 'stone_sword',
     name: 'Espada de Pedra',
+    category: 'craft',
     outputId: BlockId.STONE_SWORD,
     outputCount: 1,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 1 },
-      { blockId: BlockId.COBBLESTONE, count: 2 }
+      { blockId: BlockId.COBBLESTONE, count: 2 },
+      { blockId: BlockId.STICK, count: 1 }
     ]
   },
   {
     id: 'iron_sword',
     name: 'Espada de Ferro',
+    category: 'craft',
     outputId: BlockId.IRON_SWORD,
     outputCount: 1,
     ingredients: [
-      { blockId: BlockId.PLANKS, count: 1 },
-      { blockId: BlockId.IRON_ORE, count: 2 }
+      { blockId: BlockId.IRON_INGOT, count: 2 },
+      { blockId: BlockId.STICK, count: 1 }
+    ]
+  },
+  {
+    id: 'diamond_sword',
+    name: 'Espada de Diamante',
+    category: 'craft',
+    outputId: BlockId.DIAMOND_SWORD,
+    outputCount: 1,
+    ingredients: [
+      { blockId: BlockId.DIAMOND_ORE, count: 2 },
+      { blockId: BlockId.STICK, count: 1 }
+    ]
+  },
+  // Receitas de Fornalha (Fundição e Cozimento)
+  {
+    id: 'smelt_iron',
+    name: 'Fundir Lingote de Ferro',
+    category: 'smelt',
+    outputId: BlockId.IRON_INGOT,
+    outputCount: 1,
+    ingredients: [
+      { blockId: BlockId.IRON_ORE, count: 1 },
+      { blockId: BlockId.COAL_ORE, count: 1 }
+    ]
+  },
+  {
+    id: 'smelt_gold',
+    name: 'Fundir Lingote de Ouro',
+    category: 'smelt',
+    outputId: BlockId.GOLD_INGOT,
+    outputCount: 1,
+    ingredients: [
+      { blockId: BlockId.GOLD_ORE, count: 1 },
+      { blockId: BlockId.COAL_ORE, count: 1 }
+    ]
+  },
+  {
+    id: 'cook_meat',
+    name: 'Assar Carne (Fornalha)',
+    category: 'smelt',
+    outputId: BlockId.COOKED_MEAT,
+    outputCount: 1,
+    ingredients: [
+      { blockId: BlockId.RAW_MEAT, count: 1 },
+      { blockId: BlockId.COAL_ORE, count: 1 }
     ]
   }
 ];
@@ -647,6 +914,14 @@ export function isBlockTransparent(blockId: number): boolean {
   return getBlockDefinition(blockId).transparent;
 }
 
+export function isBlockUnbreakable(blockId: number): boolean {
+  return getBlockDefinition(blockId).unbreakable === true;
+}
+
+export function isBlockAffectedByGravity(blockId: number): boolean {
+  return getBlockDefinition(blockId).hasGravity === true;
+}
+
 export function isItemPlaceable(blockId: number): boolean {
   const def = getBlockDefinition(blockId);
   return def.placeable !== false && def.id !== BlockId.AIR;
@@ -664,6 +939,7 @@ export function getItemAttackDamage(itemId: number): number {
 
 export function getMiningDurationSeconds(blockId: number, equippedItemId: number): number {
   const blockDef = getBlockDefinition(blockId);
+  if (blockDef.unbreakable) return Number.POSITIVE_INFINITY;
   if (blockDef.hardness <= 0) return 0.08;
   const toolDef = getBlockDefinition(equippedItemId);
   let speed = 1.0;
@@ -675,6 +951,7 @@ export function getMiningDurationSeconds(blockId: number, equippedItemId: number
 
 export function canHarvestBlock(blockId: number, equippedItemId: number): boolean {
   const blockDef = getBlockDefinition(blockId);
+  if (blockDef.unbreakable) return false;
   const reqTier = blockDef.minToolTier ?? 0;
   if (reqTier <= 0) return true;
   const toolDef = getBlockDefinition(equippedItemId);

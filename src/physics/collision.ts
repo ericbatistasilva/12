@@ -1,8 +1,9 @@
 import { PlayerPosition, PlayerVelocity } from '../core/gameState.js';
-import { GRAVITY, JUMP_VELOCITY, SPRINT_SPEED, WALK_SPEED, WORLD_HEIGHT } from '../core/types.js';
+import { BlockId, GRAVITY, JUMP_VELOCITY, SPRINT_SPEED, WALK_SPEED, WORLD_HEIGHT } from '../core/types.js';
 
 export interface SolidWorldQuery {
   isSolidAt(wx: number, wy: number, wz: number): boolean;
+  getBlockAt?(wx: number, wy: number, wz: number): number;
 }
 
 export interface PlayerInputState {
@@ -89,6 +90,7 @@ export interface StepPhysicsResult {
   position: PlayerPosition;
   velocity: PlayerVelocity;
   grounded: boolean;
+  inWater: boolean;
 }
 
 export function stepPlayerPhysics(
@@ -100,6 +102,16 @@ export function stepPlayerPhysics(
   world: SolidWorldQuery
 ): StepPhysicsResult {
   const clampedDt = Math.min(Math.max(dt, 0), 0.05);
+
+  // Detecta se o jogador está submerso em água (física de natação estilo Minecraft)
+  let inWater = false;
+  if (typeof world.getBlockAt === 'function') {
+    const bx = Math.floor(position.x);
+    const bz = Math.floor(position.z);
+    const feetBlock = world.getBlockAt(bx, Math.floor(position.y + 0.2), bz);
+    const torsoBlock = world.getBlockAt(bx, Math.floor(position.y + 0.9), bz);
+    inWater = feetBlock === BlockId.WATER || torsoBlock === BlockId.WATER;
+  }
 
   // Vetor horizontal orientado pelo yaw (0 olha para -Z)
   let moveForward = 0;
@@ -122,10 +134,21 @@ export function stepPlayerPhysics(
     wishZ /= wishLen;
   }
 
-  const speed = input.sprint && input.forward ? SPRINT_SPEED : WALK_SPEED;
+  const baseSpeed = input.sprint && input.forward ? SPRINT_SPEED : WALK_SPEED;
+  const speed = inWater ? baseSpeed * 0.62 : baseSpeed;
+
+  let nextVy = velocity.y - (inWater ? GRAVITY * 0.24 : GRAVITY) * clampedDt;
+  if (inWater) {
+    if (input.jump) {
+      nextVy = 4.3;
+    } else if (nextVy < -2.4) {
+      nextVy = -2.4;
+    }
+  }
+
   const nextVel: PlayerVelocity = {
     x: wishX * speed,
-    y: velocity.y - GRAVITY * clampedDt,
+    y: nextVy,
     z: wishZ * speed
   };
 
@@ -143,7 +166,7 @@ export function stepPlayerPhysics(
     grounded = true;
   }
 
-  if (input.jump && grounded) {
+  if (!inWater && input.jump && grounded) {
     nextVel.y = JUMP_VELOCITY;
     grounded = false;
   }
@@ -199,6 +222,7 @@ export function stepPlayerPhysics(
   return {
     position: nextPos,
     velocity: nextVel,
-    grounded
+    grounded,
+    inWater
   };
 }

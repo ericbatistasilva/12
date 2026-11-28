@@ -12,6 +12,10 @@ import { createAtmosphericSkyDome, getQualityProfile } from '../src/engine/visua
 import { SurvivalSystem } from '../src/survival/survivalSystem.js';
 import { InventoryManager } from '../src/inventory/inventoryManager.js';
 import { MobManager } from '../src/world/mobManager.js';
+import { mineTargetedBlock, settleGravityColumn } from '../src/building/blockInteraction.js';
+import { stepPlayerPhysics } from '../src/physics/collision.js';
+import { WorldGenerator } from '../src/world/worldGenerator.js';
+import { getBlockFaceUvRect } from '../src/world/blockTextureAtlas.js';
 
 test('DayNightCycle transitions across day, sunset, night and cycles 8 moon phases', () => {
   const cycle = new DayNightCycle(0.5, 1, 240);
@@ -63,7 +67,6 @@ test('Tools accelerate mining and enforce ore harvest tiers', () => {
 
 test('SurvivalSystem handles fall damage, food recovery, and respawn', () => {
   const surv = new SurvivalSystem('survival', 20, 14);
-  // Queda de Y=20 para Y=12
   surv.update(0.05, { x: 0, y: 20, z: 0 }, false, false, 0, false);
   const res = surv.update(0.05, { x: 0, y: 12, z: 0 }, true, false, 0, false);
   assert.equal(res.tookDamage, true);
@@ -81,12 +84,23 @@ test('SurvivalSystem handles fall damage, food recovery, and respawn', () => {
   assert.equal(surv.health, 20);
 });
 
-test('InventoryManager crafts pickaxe and MobManager handles combat drops', () => {
+test('InventoryManager crafts pickaxe, smelts iron, tracks durability, and MobManager handles combat drops', () => {
   const inv = new InventoryManager();
   const stonePickRecipe = CRAFTING_RECIPES.find((r) => r.id === 'stone_pickaxe')!;
   assert.equal(inv.canCraft(stonePickRecipe), true);
   assert.equal(inv.craftRecipe(stonePickRecipe), true);
   assert.equal(inv.getCount(BlockId.STONE_PICKAXE), 1);
+
+  // Fundição de lingote de ferro
+  inv.addItem(BlockId.IRON_ORE, 1);
+  const smeltIron = CRAFTING_RECIPES.find((r) => r.id === 'smelt_iron')!;
+  assert.equal(inv.craftRecipe(smeltIron), true);
+  assert.equal(inv.getCount(BlockId.IRON_INGOT), 1);
+
+  // Durabilidade de ferramenta
+  const dmgRes = inv.damageTool(BlockId.WOOD_PICKAXE, 60);
+  assert.equal(dmgRes.broken, true);
+  assert.equal(inv.getCount(BlockId.WOOD_PICKAXE), 0);
 
   const mobs = new MobManager(null);
   mobs.spawnMob('sheep', 0, 15, -2.5);
@@ -97,4 +111,66 @@ test('InventoryManager crafts pickaxe and MobManager handles combat drops', () =
   assert.equal(hit.killed, true);
   assert.equal(hit.dropId, BlockId.RAW_MEAT);
   assert.equal(mobs.getMobCount(), 0);
+});
+
+test('Minecraft logic: Bedrock unbreakable, Sand gravity, Water swimming, and new block UVs', () => {
+  // 1. Bedrock em y=0 no WorldGenerator e indestrutível no Sobrevivência
+  const gen = new WorldGenerator('minecraft-logic-seed');
+  const chunk = gen.generateChunkBlocks(0, 0);
+  assert.equal(chunk[0], BlockId.BEDROCK);
+
+  const inv = new InventoryManager();
+  const map = new Map<string, number>();
+  map.set('0,0,0', BlockId.BEDROCK);
+  map.set('1,1,1', BlockId.STONE);
+  map.set('1,4,1', BlockId.SAND);
+  const world = {
+    getBlockAt: (x: number, y: number, z: number) => map.get(`${x},${y},${z}`) ?? BlockId.AIR,
+    setBlockAt: (x: number, y: number, z: number, id: number) => {
+      map.set(`${x},${y},${z}`, id);
+      return true;
+    },
+    isSolidAt: (x: number, y: number, z: number) => {
+      const id = map.get(`${x},${y},${z}`) ?? BlockId.AIR;
+      return id === BlockId.STONE || id === BlockId.BEDROCK || id === BlockId.SAND;
+    }
+  };
+
+  const bedrockMine = mineTargetedBlock(
+    { blockPos: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, adjacentPos: { x: 0, y: 1, z: 0 }, blockId: BlockId.BEDROCK, distance: 2 },
+    world,
+    inv,
+    true
+  );
+  assert.equal(bedrockMine.ok, false);
+  assert.equal(world.getBlockAt(0, 0, 0), BlockId.BEDROCK);
+
+  // 2. Gravidade de Areia
+  const moved = settleGravityColumn(1, 2, 1, world);
+  assert.equal(moved, 1);
+  assert.equal(world.getBlockAt(1, 4, 1), BlockId.AIR);
+  assert.equal(world.getBlockAt(1, 2, 1), BlockId.SAND);
+
+  // 3. Física de natação na água
+  const waterWorld = {
+    isSolidAt: () => false,
+    getBlockAt: () => BlockId.WATER
+  };
+  const swim = stepPlayerPhysics(
+    { x: 0, y: 10, z: 0 },
+    { x: 0, y: -2, z: 0 },
+    0,
+    { forward: false, backward: false, left: false, right: false, jump: true, sprint: false },
+    0.05,
+    waterWorld
+  );
+  assert.equal(swim.inWater, true);
+  assert.ok(swim.velocity.y > 0);
+
+  // 4. UVs válidas para Bedrock, Bancada e Fornalha
+  for (const id of [BlockId.BEDROCK, BlockId.CRAFTING_TABLE, BlockId.FURNACE]) {
+    const uv = getBlockFaceUvRect(id, 'top');
+    assert.ok(uv.u0 >= 0 && uv.u0 < uv.u1 && uv.u1 <= 1);
+    assert.ok(uv.v0 >= 0 && uv.v0 < uv.v1 && uv.v1 <= 1);
+  }
 });

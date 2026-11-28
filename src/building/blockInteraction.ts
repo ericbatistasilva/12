@@ -4,6 +4,9 @@ import {
   WORLD_HEIGHT,
   canHarvestBlock,
   getBlockDefinition,
+  isBlockAffectedByGravity,
+  isBlockSolid,
+  isBlockUnbreakable,
   isItemPlaceable
 } from '../core/types.js';
 import type { PlayerPosition } from '../core/gameState.js';
@@ -35,6 +38,34 @@ export interface InteractionFeedback {
   blockId?: number;
   dropId?: number | null;
   reason?: string;
+}
+
+/**
+ * Aplica gravidade estilo Minecraft para blocos como Areia em uma coluna (x, z).
+ */
+export function settleGravityColumn(wx: number, startY: number, wz: number, world: VoxelWorldAccess): number {
+  let moved = 0;
+  for (let y = Math.max(1, startY); y < WORLD_HEIGHT; y++) {
+    const id = world.getBlockAt(wx, y, wz);
+    if (!isBlockAffectedByGravity(id)) {
+      continue;
+    }
+    let destY = y;
+    while (destY > 1) {
+      const below = world.getBlockAt(wx, destY - 1, wz);
+      if (below === BlockId.AIR || below === BlockId.WATER || !isBlockSolid(below)) {
+        destY--;
+      } else {
+        break;
+      }
+    }
+    if (destY !== y) {
+      world.setBlockAt(wx, y, wz, BlockId.AIR);
+      world.setBlockAt(wx, destY, wz, id);
+      moved++;
+    }
+  }
+  return moved;
 }
 
 /**
@@ -121,15 +152,22 @@ export function mineTargetedBlock(
     return { ok: false, action: 'mine', reason: 'Bloco vazio' };
   }
 
+  if (enforceToolTier && isBlockUnbreakable(currentBlock)) {
+    return { ok: false, action: 'mine', reason: 'Rocha Matriz (Bedrock) é indestrutível!' };
+  }
+
   const changed = world.setBlockAt(target.blockPos.x, target.blockPos.y, target.blockPos.z, BlockId.AIR);
   if (!changed) {
     return { ok: false, action: 'mine', reason: 'Falha ao remover bloco' };
   }
 
+  // Faz blocos de areia acima caírem (gravidade Minecraft)
+  settleGravityColumn(target.blockPos.x, target.blockPos.y + 1, target.blockPos.z, world);
+
   const def = getBlockDefinition(currentBlock);
   const equippedId = inventory.getSelectedBlockId();
   const canHarvest = !enforceToolTier || canHarvestBlock(currentBlock, equippedId);
-  let dropId = canHarvest ? def.dropId : null;
+  const dropId = canHarvest ? def.dropId : null;
 
   if (dropId !== null) {
     inventory.addItem(dropId, 1);
@@ -216,6 +254,11 @@ export function placeBlockAtTarget(
   if (!placed) {
     inventory.addItem(selectedId, 1);
     return { ok: false, action: 'place', reason: 'Falha ao posicionar bloco' };
+  }
+
+  // Se colocou areia sem apoio embaixo, ela cai imediatamente
+  if (isBlockAffectedByGravity(selectedId)) {
+    settleGravityColumn(ax, ay, az, world);
   }
 
   return {

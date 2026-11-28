@@ -6,6 +6,7 @@ import {
   getBlockDefinition,
   getItemAttackDamage,
   getMiningDurationSeconds,
+  isBlockUnbreakable,
   isItemFood
 } from './core/types.js';
 import { GameEngine } from './engine/gameEngine.js';
@@ -186,6 +187,15 @@ class BlockWorldApp {
     return true;
   }
 
+  private wearEquippedTool(): void {
+    if (!this.survival || this.survival.mode !== 'survival') return;
+    const selectedId = this.inventory.getSelectedBlockId();
+    const res = this.inventory.damageTool(selectedId, 1);
+    if (res.broken) {
+      this.hud.showToast(`${getBlockDefinition(selectedId).name} quebrou!`, 2000);
+    }
+  }
+
   private bindWindowEvents(): void {
     window.addEventListener('resize', () => {
       this.engine.resize(window.innerWidth, window.innerHeight);
@@ -277,6 +287,8 @@ class BlockWorldApp {
       if (!this.chunks || !this.player || !this.survival) return;
 
       if (e.button === 0) {
+        this.engine.triggerHandSwing();
+
         // 1. Verifica ataque em mob primeiro
         if (this.mobs) {
           const dmg = getItemAttackDamage(this.inventory.getSelectedBlockId());
@@ -288,6 +300,8 @@ class BlockWorldApp {
           );
           if (mobHit.hit && mobHit.mob) {
             this.sound.playMine();
+            this.wearEquippedTool();
+            this.hud.renderHotbar(this.inventory);
             if (mobHit.killed) {
               if (mobHit.dropId && mobHit.dropCount) {
                 this.inventory.addItem(mobHit.dropId, mobHit.dropCount);
@@ -312,10 +326,25 @@ class BlockWorldApp {
             this.hud.renderHotbar(this.inventory);
           }
         } else {
+          if (this.currentTarget && isBlockUnbreakable(this.currentTarget.blockId)) {
+            this.hud.showToast('Rocha Matriz (Bedrock) é indestrutível!', 1600);
+            return;
+          }
           this.isMiningHeld = true;
           this.miningElapsed = 0;
         }
       } else if (e.button === 2) {
+        // Interação estilo Minecraft com Bancada de Trabalho e Fornalha colocadas no mundo
+        if (
+          this.currentTarget &&
+          (this.currentTarget.blockId === BlockId.CRAFTING_TABLE ||
+            this.currentTarget.blockId === BlockId.FURNACE)
+        ) {
+          this.sound.playClick();
+          this.openInventory();
+          return;
+        }
+
         if (this.tryEatSelectedFood()) {
           return;
         }
@@ -326,6 +355,7 @@ class BlockWorldApp {
           this.inventory
         );
         if (res.ok) {
+          this.engine.triggerHandSwing();
           this.sound.playPlace();
           this.chunks.rebuildAllDirtyMeshes();
           this.hud.renderHotbar(this.inventory);
@@ -594,12 +624,14 @@ class BlockWorldApp {
         // Ciclo dia/noite, pôr do sol e fases da lua
         const dn = this.engine.updateDayNight(dt);
         this.engine.syncSunWithPlayer(this.player.position.x, this.player.position.z);
+        const equippedId = this.inventory.getSelectedBlockId();
         this.engine.updateHeldTorchLight(
           this.player.position.x,
           this.player.position.y,
           this.player.position.z,
-          this.inventory.getSelectedBlockId() === BlockId.TORCH
+          equippedId === BlockId.TORCH
         );
+        this.engine.updateHeldItemVisual(equippedId, dt, movedDist, this.isMiningHeld);
 
         // Mobs no mundo (passivos de dia, zumbis à noite)
         const mobTick = this.mobs.update(dt, this.player.position, this.chunks, dn.isNight, profile.maxMobs);
@@ -645,13 +677,13 @@ class BlockWorldApp {
         this.currentTarget = target;
         this.engine.updateTargetHighlight(target);
 
-        if (this.isMiningHeld && this.survival.mode === 'survival' && target) {
+        if (this.isMiningHeld && this.survival.mode === 'survival' && target && !isBlockUnbreakable(target.blockId)) {
           const key = `${target.blockPos.x},${target.blockPos.y},${target.blockPos.z}`;
           if (key !== this.miningBlockKey) {
             this.miningBlockKey = key;
             this.miningElapsed = 0;
           }
-          const duration = getMiningDurationSeconds(target.blockId, this.inventory.getSelectedBlockId());
+          const duration = getMiningDurationSeconds(target.blockId, equippedId);
           this.miningElapsed += dt;
           const ratio = Math.min(1, this.miningElapsed / duration);
           this.hud.updateMiningProgress(ratio);
@@ -662,6 +694,7 @@ class BlockWorldApp {
             const res = mineTargetedBlock(target, this.chunks, this.inventory, true);
             if (res.ok) {
               this.sound.playMine();
+              this.wearEquippedTool();
               this.chunks.rebuildAllDirtyMeshes();
               this.hud.renderHotbar(this.inventory);
               if (res.reason) {
