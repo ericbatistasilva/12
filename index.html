@@ -7,10 +7,17 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>BlockWorld — Jogo 3D de Blocos</title>
     <link rel="stylesheet" href="./src/styles/main.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
   </head>
   <body>
     <div id="app">
       <canvas id="game-canvas" aria-label="Cena 3D do BlockWorld"></canvas>
+      <div id="hurt-overlay" aria-hidden="true"></div>
+
+      <!-- Pollinations Pay (BYOP) Sign-In oficial (único componente na página) -->
+      <div id="polli-dock" class="polli-dock">
+        <polli-connect id="polli-connect-btn" budget="5" expiry="7" models="openai/gpt-5.4-nano"></polli-connect>
+      </div>
 
       <!-- Mira central (HUD) -->
       <div id="crosshair" class="hud-element hidden" aria-hidden="true">
@@ -19,27 +26,52 @@
         <span class="crosshair-v"></span>
       </div>
 
+      <!-- Barra de progresso de mineração -->
+      <div id="mining-progress-wrap" class="hidden" aria-hidden="true">
+        <div id="mining-progress-fill"></div>
+      </div>
+
       <!-- Info superior do mundo e bloco observado -->
       <div id="hud-top" class="hud-element hidden">
         <div class="hud-badge">
           <span id="hud-world-name">Mundo</span>
           <span id="hud-coords">X: 0 | Y: 0 | Z: 0</span>
           <span id="hud-biome">Planície</span>
+          <span id="hud-time">Dia 1 • 07:40 • Lua Cheia</span>
+          <span id="hud-fps">60 FPS</span>
         </div>
         <div id="hud-target-block" class="hud-badge subtle">Nenhum bloco alvo</div>
         <div id="hud-status-msg" class="hud-toast hidden"></div>
       </div>
 
-      <!-- Barra rápida inferior (Hotbar) -->
+      <!-- Barra rápida inferior (Hotbar) + Status de Sobrevivência -->
       <div id="hotbar-container" class="hud-element hidden">
+        <div id="survival-bars" class="survival-bars hidden">
+          <div class="status-pill health-pill">
+            <span>❤️ Vida</span>
+            <div class="status-track"><div id="health-bar-fill" class="status-fill health-fill"></div></div>
+            <span id="health-bar-text">20/20</span>
+          </div>
+          <div class="status-pill hunger-pill">
+            <span>🍖 Fome</span>
+            <div class="status-track"><div id="hunger-bar-fill" class="status-fill hunger-fill"></div></div>
+            <span id="hunger-bar-text">20/20</span>
+          </div>
+          <div id="oxygen-pill" class="status-pill oxygen-pill hidden">
+            <span>🫧 Ar</span>
+            <div class="status-track"><div id="oxygen-bar-fill" class="status-fill oxygen-fill"></div></div>
+          </div>
+        </div>
         <div id="hotbar-slots" class="hotbar-slots" role="toolbar" aria-label="Barra de seleção de blocos"></div>
         <div class="hud-hints">
           <span>WASD: Mover</span>
           <span>Espaço: Pular</span>
           <span>Shift: Correr</span>
-          <span>Clique Esq: Quebrar</span>
-          <span>Clique Dir: Colocar</span>
-          <span>E: Inventário</span>
+          <span>Segurar Esq: Minerar / Atacar</span>
+          <span>Dir: Colocar / Comer</span>
+          <span>T: +3h</span>
+          <span>E: Inventário &amp; Craft</span>
+          <span>H: Guia IA</span>
           <span>ESC: Pausar</span>
         </div>
       </div>
@@ -48,15 +80,22 @@
       <section id="menu-screen" class="overlay-screen active">
         <div class="panel menu-panel">
           <div class="brand-header">
-            <span class="brand-tag">WEBGL • CHUNK ENGINE • OFFLINE READY</span>
+            <span class="brand-tag">WEBGL • SOBREVIVÊNCIA • CICLO DIA/NOITE &amp; MOBS</span>
             <h1>BLOCKWORLD</h1>
-            <p class="subtitle">Explore biomas, minere recursos, construa estruturas e salve seu mundo localmente.</p>
+            <p class="subtitle">Explore biomas, minere minérios, crie ferramentas, enfrente mobs à noite e sobreviva.</p>
           </div>
 
           <div class="world-creator">
             <div class="field-group">
               <label for="world-name-input">Nome do Mundo</label>
               <input id="world-name-input" type="text" maxlength="32" value="Novo Mundo" placeholder="Ex: Vale das Montanhas" />
+            </div>
+            <div class="field-group">
+              <label for="world-mode-select">Modo de Jogo</label>
+              <select id="world-mode-select">
+                <option value="survival">Sobrevivência (Vida, Fome, Mobs e Mineração)</option>
+                <option value="creative">Criativo (Sem Dano e Quebra Instantânea)</option>
+              </select>
             </div>
             <div class="field-group">
               <label for="world-seed-input">Semente Procedural</label>
@@ -71,21 +110,75 @@
           <div class="saved-worlds-section">
             <div class="section-header">
               <h2>Mundos Salvos</h2>
-              <button id="open-menu-settings-btn" type="button" class="btn btn-ghost">⚙️ Opções</button>
+              <div class="menu-header-actions">
+                <button id="open-menu-ai-btn" type="button" class="btn btn-ghost">🤖 Guia IA</button>
+                <button id="open-menu-settings-btn" type="button" class="btn btn-ghost">⚙️ Opções</button>
+              </div>
             </div>
             <div id="saved-worlds-list" class="saved-worlds-list"></div>
+          </div>
+
+          <footer class="polli-footer">
+            <a href="https://pollinations.ai" target="_blank" rel="noopener noreferrer" class="polli-badge-link">
+              <img
+                src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg"
+                alt="Made with pollinations.ai"
+                height="26"
+              />
+            </a>
+            <span class="polli-credit-text">
+              Guia IA &amp; Missões por <a href="https://pollinations.ai" target="_blank" rel="noopener noreferrer">pollinations.ai</a>
+            </span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- Modal do Guia IA de Sobrevivência (Pollinations.ai) -->
+      <section id="ai-guide-screen" class="overlay-screen hidden">
+        <div class="panel ai-panel">
+          <div class="panel-header">
+            <h2>🤖 Guia IA &amp; Missões (Pollinations.ai)</h2>
+            <button id="close-ai-btn" type="button" class="btn btn-secondary">Fechar (H)</button>
+          </div>
+          <p class="help-text">
+            Conecte sua conta Pollinations no botão <strong>Connect</strong> no canto superior direito para gerar missões e dicas personalizadas com IA (modelo <code>openai/gpt-5.4-nano</code>).
+          </p>
+          <div id="ai-status-pill" class="ai-status-pill disconnected">
+            🔒 Pollinations não conectado — clique em Connect no topo direito
+          </div>
+          <div class="ai-quick-actions">
+            <button id="ai-quest-btn" type="button" class="btn btn-primary">🎯 Gerar Missão do Bioma</button>
+            <button id="ai-craft-tip-btn" type="button" class="btn btn-secondary">⚒️ Dica de Craft</button>
+            <button id="ai-night-tip-btn" type="button" class="btn btn-secondary">🌙 Sobreviver à Noite</button>
+          </div>
+          <div class="ai-form">
+            <input
+              id="ai-question-input"
+              type="text"
+              maxlength="180"
+              placeholder="Pergunte ao Guia IA (ex: como derrotar o Creeper ou fundir ferro?)"
+            />
+            <button id="ai-ask-btn" type="button" class="btn btn-primary">Perguntar</button>
+          </div>
+          <div id="ai-response-box" class="ai-response-box">
+            Pronto para ajudar! Conecte sua conta Pollinations e peça uma missão ou dica para o seu mundo atual.
           </div>
         </div>
       </section>
 
-      <!-- Modal de Inventário Completo -->
+      <!-- Modal de Inventário Completo e Craft -->
       <section id="inventory-screen" class="overlay-screen hidden">
         <div class="panel inventory-panel">
           <div class="panel-header">
-            <h2>Inventário de Recursos</h2>
+            <h2>Inventário &amp; Fabricação (Craft)</h2>
             <button id="close-inventory-btn" type="button" class="btn btn-secondary">Fechar (E)</button>
           </div>
-          <p class="help-text">Clique em um item para atribuí-lo ao slot selecionado na barra inferior. Quebre blocos para coletar recursos.</p>
+          <p class="help-text">Clique em um item abaixo para equipá-lo no slot ativo da hotbar, ou fabrique ferramentas e tochas usando seus recursos.</p>
+          <div class="crafting-section">
+            <h3>Fabricação Rápida</h3>
+            <div id="crafting-list" class="crafting-list"></div>
+          </div>
+          <h3 class="inventory-subtitle">Seus Itens</h3>
           <div id="inventory-grid" class="inventory-grid"></div>
         </div>
       </section>
@@ -97,6 +190,7 @@
           <p class="help-text">Seu progresso local fica salvo no navegador sem necessidade de internet.</p>
           <div class="pause-actions">
             <button id="resume-game-btn" type="button" class="btn btn-primary">Continuar Jogando</button>
+            <button id="open-pause-ai-btn" type="button" class="btn btn-secondary">🤖 Guia IA &amp; Missões (H)</button>
             <button id="save-world-btn" type="button" class="btn btn-secondary">Salvar Mundo Agora</button>
             <button id="open-pause-settings-btn" type="button" class="btn btn-secondary">Opções Gráficas e Áudio</button>
             <button id="exit-to-menu-btn" type="button" class="btn btn-danger">Salvar e Voltar ao Menu</button>
@@ -114,8 +208,19 @@
 
           <div class="settings-grid">
             <div class="field-group">
+              <label for="quality-select">Qualidade Gráfica</label>
+              <select id="quality-select">
+                <option value="eco">Ultra Leve (PC Muito Fraco)</option>
+                <option value="performance">Desempenho (Sem Sombras)</option>
+                <option value="balanced">Equilibrado (Padrão)</option>
+                <option value="ultra">Ultra (Máxima Qualidade)</option>
+              </select>
+            </div>
+
+            <div class="field-group">
               <label for="render-distance-select">Distância de Renderização (Chunks)</label>
               <select id="render-distance-select">
+                <option value="1">1 chunk (PC Muito Fraco)</option>
                 <option value="2">2 chunks (Leve / Baixo hardware)</option>
                 <option value="3">3 chunks (Equilibrado)</option>
                 <option value="4">4 chunks (Amplo)</option>

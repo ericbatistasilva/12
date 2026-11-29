@@ -1,3 +1,6 @@
+import type { QualityPreset } from '../engine/visualPipeline.js';
+import type { GameMode } from '../survival/survivalSystem.js';
+
 export interface PlayerPosition {
   x: number;
   y: number;
@@ -11,6 +14,7 @@ export interface PlayerVelocity {
 }
 
 export interface GameSettings {
+  quality?: QualityPreset;
   renderDistance: number;
   fov: number;
   mouseSensitivity: number;
@@ -34,6 +38,11 @@ export interface WorldMetadata {
   playerPosition: PlayerPosition;
   yaw: number;
   pitch: number;
+  gameMode?: GameMode;
+  dayTime?: number;
+  dayCount?: number;
+  health?: number;
+  hunger?: number;
 }
 
 export interface SerializedChunk {
@@ -52,6 +61,7 @@ export interface SavedWorldData {
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  quality: 'balanced',
   renderDistance: 3,
   fov: 75,
   mouseSensitivity: 1.0,

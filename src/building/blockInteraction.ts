@@ -2,7 +2,12 @@ import {
   BlockId,
   REACH_DISTANCE,
   WORLD_HEIGHT,
-  getBlockDefinition
+  canHarvestBlock,
+  getBlockDefinition,
+  isBlockAffectedByGravity,
+  isBlockSolid,
+  isBlockUnbreakable,
+  isItemPlaceable
 } from '../core/types.js';
 import type { PlayerPosition } from '../core/gameState.js';
 import { createPlayerAABB, intersectsAABB } from '../physics/collision.js';
@@ -33,6 +38,34 @@ export interface InteractionFeedback {
   blockId?: number;
   dropId?: number | null;
   reason?: string;
+}
+
+/**
+ * Aplica gravidade estilo Minecraft para blocos como Areia em uma coluna (x, z).
+ */
+export function settleGravityColumn(wx: number, startY: number, wz: number, world: VoxelWorldAccess): number {
+  let moved = 0;
+  for (let y = Math.max(1, startY); y < WORLD_HEIGHT; y++) {
+    const id = world.getBlockAt(wx, y, wz);
+    if (!isBlockAffectedByGravity(id)) {
+      continue;
+    }
+    let destY = y;
+    while (destY > 1) {
+      const below = world.getBlockAt(wx, destY - 1, wz);
+      if (below === BlockId.AIR || below === BlockId.WATER || !isBlockSolid(below)) {
+        destY--;
+      } else {
+        break;
+      }
+    }
+    if (destY !== y) {
+      world.setBlockAt(wx, y, wz, BlockId.AIR);
+      world.setBlockAt(wx, destY, wz, id);
+      moved++;
+    }
+  }
+  return moved;
 }
 
 /**
@@ -107,7 +140,8 @@ export function raycastBlocks(
 export function mineTargetedBlock(
   target: TargetBlockHit | null,
   world: VoxelWorldAccess,
-  inventory: InventoryAccess
+  inventory: InventoryAccess,
+  enforceToolTier = false
 ): InteractionFeedback {
   if (!target) {
     return { ok: false, action: 'mine', reason: 'Nenhum bloco ao alcance' };
@@ -118,22 +152,38 @@ export function mineTargetedBlock(
     return { ok: false, action: 'mine', reason: 'Bloco vazio' };
   }
 
+  if (enforceToolTier && isBlockUnbreakable(currentBlock)) {
+    return { ok: false, action: 'mine', reason: 'Rocha Matriz (Bedrock) é indestrutível!' };
+  }
+
   const changed = world.setBlockAt(target.blockPos.x, target.blockPos.y, target.blockPos.z, BlockId.AIR);
   if (!changed) {
     return { ok: false, action: 'mine', reason: 'Falha ao remover bloco' };
   }
 
+  // Faz blocos de areia acima caírem (gravidade Minecraft)
+  settleGravityColumn(target.blockPos.x, target.blockPos.y + 1, target.blockPos.z, world);
+
   const def = getBlockDefinition(currentBlock);
-  const dropId = def.dropId;
+  const equippedId = inventory.getSelectedBlockId();
+  const canHarvest = !enforceToolTier || canHarvestBlock(currentBlock, equippedId);
+  const dropId = canHarvest ? def.dropId : null;
+
   if (dropId !== null) {
     inventory.addItem(dropId, 1);
+  }
+
+  // Folhas têm chance de dropar maçã para sobrevivência
+  if (currentBlock === BlockId.LEAVES && Math.random() < 0.22) {
+    inventory.addItem(BlockId.APPLE, 1);
   }
 
   return {
     ok: true,
     action: 'mine',
     blockId: currentBlock,
-    dropId
+    dropId,
+    reason: !canHarvest ? `Use uma picareta adequada para coletar ${def.name}` : undefined
   };
 }
 
@@ -150,6 +200,15 @@ export function placeBlockAtTarget(
   const selectedId = inventory.getSelectedBlockId();
   if (!selectedId || selectedId === BlockId.AIR) {
     return { ok: false, action: 'place', reason: 'Nenhum bloco selecionado' };
+  }
+
+  if (!isItemPlaceable(selectedId)) {
+    return {
+      ok: false,
+      action: 'place',
+      blockId: selectedId,
+      reason: `${getBlockDefinition(selectedId).name} não é um bloco colocável`
+    };
   }
 
   if (inventory.getCount(selectedId) <= 0) {
@@ -195,6 +254,11 @@ export function placeBlockAtTarget(
   if (!placed) {
     inventory.addItem(selectedId, 1);
     return { ok: false, action: 'place', reason: 'Falha ao posicionar bloco' };
+  }
+
+  // Se colocou areia sem apoio embaixo, ela cai imediatamente
+  if (isBlockAffectedByGravity(selectedId)) {
+    settleGravityColumn(ax, ay, az, world);
   }
 
   return {

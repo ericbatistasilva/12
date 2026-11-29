@@ -5,269 +5,378 @@ import {
   CHUNK_SIZE_Z,
   WORLD_HEIGHT,
   getBlockDefinition,
-  isBlockSolid,
   isBlockTransparent
 } from '../core/types.js';
+import { BlockFaceKind, getBlockFaceUvRect } from './blockTextureAtlas.js';
 
-interface FaceSpec {
-  dir: [number, number, number];
-  corners: [
-    [number, number, number],
-    [number, number, number],
-    [number, number, number],
-    [number, number, number]
-  ];
-  faceKey: 'top' | 'side' | 'bottom';
-  shade: number;
-  tangentAxes: [number, number];
+export interface WorldBlockLookup {
+  getBlockAt(wx: number, wy: number, wz: number): number;
 }
 
-const FACES: FaceSpec[] = [
-  // +X (Direita)
+export interface ChunkGeometries {
+  opaqueGeometry: THREE.BufferGeometry | null;
+  transparentGeometry: THREE.BufferGeometry | null;
+}
+
+export interface BuildChunkOptions {
+  enableAo?: boolean;
+}
+
+interface FaceDef {
+  dir: [number, number, number];
+  faceKind: BlockFaceKind;
+  dirShade: number;
+  corners: ReadonlyArray<[number, number, number]>;
+  aoOffsets: ReadonlyArray<ReadonlyArray<[number, number, number]>>;
+}
+
+const FACE_DEFS: ReadonlyArray<FaceDef> = [
   {
     dir: [1, 0, 0],
+    faceKind: 'side',
+    dirShade: 0.9,
     corners: [
       [1, 0, 1],
       [1, 0, 0],
       [1, 1, 0],
       [1, 1, 1]
     ],
-    faceKey: 'side',
-    shade: 0.86,
-    tangentAxes: [1, 2]
+    aoOffsets: [
+      [[1, -1, 0], [1, 0, 1], [1, -1, 1]],
+      [[1, -1, 0], [1, 0, -1], [1, -1, -1]],
+      [[1, 1, 0], [1, 0, -1], [1, 1, -1]],
+      [[1, 1, 0], [1, 0, 1], [1, 1, 1]]
+    ]
   },
-  // -X (Esquerda)
   {
     dir: [-1, 0, 0],
+    faceKind: 'side',
+    dirShade: 0.84,
     corners: [
       [0, 0, 0],
       [0, 0, 1],
       [0, 1, 1],
       [0, 1, 0]
     ],
-    faceKey: 'side',
-    shade: 0.82,
-    tangentAxes: [1, 2]
+    aoOffsets: [
+      [[-1, -1, 0], [-1, 0, -1], [-1, -1, -1]],
+      [[-1, -1, 0], [-1, 0, 1], [-1, -1, 1]],
+      [[-1, 1, 0], [-1, 0, 1], [-1, 1, 1]],
+      [[-1, 1, 0], [-1, 0, -1], [-1, 1, -1]]
+    ]
   },
-  // +Y (Topo)
   {
     dir: [0, 1, 0],
+    faceKind: 'top',
+    dirShade: 1.0,
     corners: [
       [0, 1, 1],
       [1, 1, 1],
       [1, 1, 0],
       [0, 1, 0]
     ],
-    faceKey: 'top',
-    shade: 1.0,
-    tangentAxes: [0, 2]
+    aoOffsets: [
+      [[-1, 1, 0], [0, 1, 1], [-1, 1, 1]],
+      [[1, 1, 0], [0, 1, 1], [1, 1, 1]],
+      [[1, 1, 0], [0, 1, -1], [1, 1, -1]],
+      [[-1, 1, 0], [0, 1, -1], [-1, 1, -1]]
+    ]
   },
-  // -Y (Baixo)
   {
     dir: [0, -1, 0],
+    faceKind: 'bottom',
+    dirShade: 0.72,
     corners: [
       [0, 0, 0],
       [1, 0, 0],
       [1, 0, 1],
       [0, 0, 1]
     ],
-    faceKey: 'bottom',
-    shade: 0.65,
-    tangentAxes: [0, 2]
+    aoOffsets: [
+      [[-1, -1, 0], [0, -1, -1], [-1, -1, -1]],
+      [[1, -1, 0], [0, -1, -1], [1, -1, -1]],
+      [[1, -1, 0], [0, -1, 1], [1, -1, 1]],
+      [[-1, -1, 0], [0, -1, 1], [-1, -1, 1]]
+    ]
   },
-  // +Z (Frente)
   {
     dir: [0, 0, 1],
+    faceKind: 'side',
+    dirShade: 0.93,
     corners: [
       [0, 0, 1],
       [1, 0, 1],
       [1, 1, 1],
       [0, 1, 1]
     ],
-    faceKey: 'side',
-    shade: 0.92,
-    tangentAxes: [0, 1]
+    aoOffsets: [
+      [[-1, 0, 1], [0, -1, 1], [-1, -1, 1]],
+      [[1, 0, 1], [0, -1, 1], [1, -1, 1]],
+      [[1, 0, 1], [0, 1, 1], [1, 1, 1]],
+      [[-1, 0, 1], [0, 1, 1], [-1, 1, 1]]
+    ]
   },
-  // -Z (Trás)
   {
     dir: [0, 0, -1],
+    faceKind: 'side',
+    dirShade: 0.86,
     corners: [
       [1, 0, 0],
       [0, 0, 0],
       [0, 1, 0],
       [1, 1, 0]
     ],
-    faceKey: 'side',
-    shade: 0.78,
-    tangentAxes: [0, 1]
+    aoOffsets: [
+      [[1, 0, -1], [0, -1, -1], [1, -1, -1]],
+      [[-1, 0, -1], [0, -1, -1], [-1, -1, -1]],
+      [[-1, 0, -1], [0, 1, -1], [-1, 1, -1]],
+      [[1, 0, -1], [0, 1, -1], [1, 1, -1]]
+    ]
   }
 ];
 
-export interface BlockLookup {
-  getBlockAt(wx: number, wy: number, wz: number): number;
-}
-
-export interface BuiltChunkGeometries {
-  opaqueGeometry: THREE.BufferGeometry | null;
-  transparentGeometry: THREE.BufferGeometry | null;
-}
-
-interface MeshAccumulator {
+interface MeshBuffers {
   positions: number[];
   normals: number[];
+  uvs: number[];
   colors: number[];
+  animKinds: number[];
+  animWeights: number[];
   indices: number[];
 }
 
-function createAccumulator(): MeshAccumulator {
-  return { positions: [], normals: [], colors: [], indices: [] };
+function createBuffers(): MeshBuffers {
+  return {
+    positions: [],
+    normals: [],
+    uvs: [],
+    colors: [],
+    animKinds: [],
+    animWeights: [],
+    indices: []
+  };
 }
 
-function toBufferGeometry(acc: MeshAccumulator): THREE.BufferGeometry | null {
-  if (acc.positions.length === 0 || acc.indices.length === 0) {
-    return null;
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(acc.positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(acc.normals, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(acc.colors, 3));
-  geometry.setIndex(acc.indices);
-  geometry.computeBoundingSphere();
-  return geometry;
+function blockToneVariation(wx: number, wy: number, wz: number): number {
+  const h = Math.sin(wx * 12.9898 + wy * 78.233 + wz * 37.719) * 43758.5453;
+  const frac = h - Math.floor(h);
+  return 0.95 + frac * 0.1;
 }
 
-const colorCache = new Map<string, THREE.Color>();
-function getShadedColor(hex: string, shade: number): THREE.Color {
-  const key = `${hex}_${shade.toFixed(2)}`;
-  let cached = colorCache.get(key);
-  if (!cached) {
-    cached = new THREE.Color(hex).multiplyScalar(shade);
-    colorCache.set(key, cached);
+const AO_FACTORS = [1.0, 0.85, 0.7, 0.56];
+
+function vertexAoFactor(
+  side1Solid: boolean,
+  side2Solid: boolean,
+  cornerSolid: boolean
+): number {
+  const occ = side1Solid && side2Solid ? 3 : (side1Solid ? 1 : 0) + (side2Solid ? 1 : 0) + (cornerSolid ? 1 : 0);
+  return AO_FACTORS[occ] ?? 1.0;
+}
+
+export function computeVertexAnimKindAndWeight(
+  blockId: number,
+  faceKind: BlockFaceKind,
+  localCornerY: number
+): { animKind: number; animWeight: number } {
+  if (blockId === BlockId.WATER) {
+    if (faceKind === 'top') {
+      return { animKind: 1.0, animWeight: 1.0 };
+    }
+    if (faceKind === 'side') {
+      return {
+        animKind: 1.0,
+        animWeight: localCornerY > 0.5 ? 1.0 : 0.0
+      };
+    }
+    return { animKind: 1.0, animWeight: 0.0 };
   }
+
+  if (blockId === BlockId.LEAVES) {
+    const clampedY = Math.max(0, Math.min(1, localCornerY));
+    return {
+      animKind: 2.0,
+      animWeight: clampedY
+    };
+  }
+
+  return { animKind: 0.0, animWeight: 0.0 };
+}
+
+interface CachedBlockVisual {
+  solid: boolean;
+  transparent: boolean;
+  opaqueOccluder: boolean;
+}
+
+const blockVisualCache = new Map<number, CachedBlockVisual>();
+
+function getCachedBlockVisual(blockId: number): CachedBlockVisual {
+  let cached = blockVisualCache.get(blockId);
+  if (cached) {
+    return cached;
+  }
+  const def = getBlockDefinition(blockId);
+  const transparent = isBlockTransparent(blockId);
+  cached = {
+    solid: def.solid,
+    transparent,
+    opaqueOccluder: blockId !== BlockId.AIR && !transparent && def.solid
+  };
+  blockVisualCache.set(blockId, cached);
   return cached;
 }
 
-function calculateVertexAo(
-  wx: number,
-  y: number,
-  wz: number,
-  face: FaceSpec,
-  corner: [number, number, number],
-  worldLookup: BlockLookup
-): number {
-  const [uAxis, vAxis] = face.tangentAxes;
-  const uSign = corner[uAxis] === 0 ? -1 : 1;
-  const vSign = corner[vAxis] === 0 ? -1 : 1;
-  const faceX = wx + face.dir[0];
-  const faceY = y + face.dir[1];
-  const faceZ = wz + face.dir[2];
+function toBufferGeometry(buffers: MeshBuffers): THREE.BufferGeometry | null {
+  if (buffers.positions.length === 0 || buffers.indices.length === 0) {
+    return null;
+  }
 
-  const side1 = worldLookup.getBlockAt(
-    faceX + (uAxis === 0 ? uSign : 0),
-    faceY + (uAxis === 1 ? uSign : 0),
-    faceZ + (uAxis === 2 ? uSign : 0)
-  );
-  const side2 = worldLookup.getBlockAt(
-    faceX + (vAxis === 0 ? vSign : 0),
-    faceY + (vAxis === 1 ? vSign : 0),
-    faceZ + (vAxis === 2 ? vSign : 0)
-  );
-  const cornerBlock = worldLookup.getBlockAt(
-    faceX + (uAxis === 0 ? uSign : 0) + (vAxis === 0 ? vSign : 0),
-    faceY + (uAxis === 1 ? uSign : 0) + (vAxis === 1 ? vSign : 0),
-    faceZ + (uAxis === 2 ? uSign : 0) + (vAxis === 2 ? vSign : 0)
-  );
-
-  const side1Occludes = isBlockSolid(side1);
-  const side2Occludes = isBlockSolid(side2);
-  const cornerOccludes = isBlockSolid(cornerBlock);
-
-  // Duas laterais sólidas fecham a quina e produzem a sombra mais forte.
-  if (side1Occludes && side2Occludes) return 0.58;
-  const occluderCount =
-    Number(side1Occludes) + Number(side2Occludes) + Number(cornerOccludes);
-  return 1 - occluderCount * 0.13;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(buffers.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(buffers.normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(buffers.uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(buffers.colors, 3));
+  geometry.setAttribute('aAnimKind', new THREE.Float32BufferAttribute(buffers.animKinds, 1));
+  geometry.setAttribute('aAnimWeight', new THREE.Float32BufferAttribute(buffers.animWeights, 1));
+  geometry.setIndex(buffers.indices);
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 export function buildChunkGeometries(
   cx: number,
   cz: number,
   blocks: Uint8Array,
-  worldLookup: BlockLookup
-): BuiltChunkGeometries {
-  const opaque = createAccumulator();
-  const transparent = createAccumulator();
+  worldLookup: WorldBlockLookup,
+  options?: BuildChunkOptions
+): ChunkGeometries {
+  const enableAo = options?.enableAo ?? true;
+  const opaque = createBuffers();
+  const transparent = createBuffers();
 
   const baseX = cx * CHUNK_SIZE_X;
   const baseZ = cz * CHUNK_SIZE_Z;
-  const vertexColor = new THREE.Color();
+  const layerSize = CHUNK_SIZE_X * CHUNK_SIZE_Z;
 
-  const localIndex = (lx: number, y: number, lz: number): number =>
-    y * CHUNK_SIZE_X * CHUNK_SIZE_Z + lz * CHUNK_SIZE_X + lx;
+  const getLocalOrWorld = (lx: number, wy: number, lz: number): number => {
+    if (wy < 0 || wy >= WORLD_HEIGHT) {
+      return BlockId.AIR;
+    }
+    if (lx >= 0 && lx < CHUNK_SIZE_X && lz >= 0 && lz < CHUNK_SIZE_Z) {
+      return blocks[wy * layerSize + lz * CHUNK_SIZE_X + lx] ?? BlockId.AIR;
+    }
+    return worldLookup.getBlockAt(baseX + lx, wy, baseZ + lz);
+  };
 
-  for (let y = 0; y < WORLD_HEIGHT; y++) {
+  for (let wy = 0; wy < WORLD_HEIGHT; wy++) {
+    const yOffset = wy * layerSize;
     for (let lz = 0; lz < CHUNK_SIZE_Z; lz++) {
+      const zOffset = yOffset + lz * CHUNK_SIZE_X;
       for (let lx = 0; lx < CHUNK_SIZE_X; lx++) {
-        const blockId = blocks[localIndex(lx, y, lz)];
+        const blockId = blocks[zOffset + lx] ?? BlockId.AIR;
         if (blockId === BlockId.AIR) {
           continue;
         }
 
-        const def = getBlockDefinition(blockId);
-        const isTrans = isBlockTransparent(blockId);
+        const vis = getCachedBlockVisual(blockId);
+        const isTrans = vis.transparent;
         const target = isTrans ? transparent : opaque;
+        const tone = blockToneVariation(baseX + lx, wy, baseZ + lz);
 
-        const wx = baseX + lx;
-        const wz = baseZ + lz;
-        const heightOffset = blockId === BlockId.WATER ? -0.14 : 0;
+        for (let f = 0; f < FACE_DEFS.length; f++) {
+          const face = FACE_DEFS[f]!;
+          const dx = face.dir[0];
+          const dy = face.dir[1];
+          const dz = face.dir[2];
+          const neighborId = getLocalOrWorld(lx + dx, wy + dy, lz + dz);
 
-        for (const face of FACES) {
-          const nx = wx + face.dir[0];
-          const ny = y + face.dir[1];
-          const nz = wz + face.dir[2];
-
-          const neighborId = worldLookup.getBlockAt(nx, ny, nz);
-
-          // Culling de faces ocultas:
-          // - Bloco opaco esconde face adjacente de qualquer bloco
-          // - Bloco transparente esconde face adjacente de mesmo tipo ou de bloco opaco
           if (neighborId !== BlockId.AIR) {
-            if (!isTrans && !isBlockTransparent(neighborId)) {
-              continue;
-            }
             if (isTrans && neighborId === blockId) {
               continue;
             }
-            if (isTrans && !isBlockTransparent(neighborId)) {
+            if (getCachedBlockVisual(neighborId).opaqueOccluder) {
               continue;
             }
           }
 
+          const uvRect = getBlockFaceUvRect(blockId, face.faceKind);
           const baseVertexIndex = target.positions.length / 3;
-          const hexColor = def.colors[face.faceKey];
-          const col = getShadedColor(hexColor, face.shade);
+          let ao0 = 1.0;
+          let ao1 = 1.0;
+          let ao2 = 1.0;
+          let ao3 = 1.0;
 
-          for (const corner of face.corners) {
-            const py =
-              corner[1] === 1 && blockId === BlockId.WATER
-                ? y + 1 + heightOffset
-                : y + corner[1];
-            target.positions.push(wx + corner[0], py, wz + corner[2]);
-            target.normals.push(face.dir[0], face.dir[1], face.dir[2]);
+          const isWater = blockId === BlockId.WATER;
+          const isLeaves = blockId === BlockId.LEAVES;
+          const animKind = isWater ? 1.0 : isLeaves ? 2.0 : 0.0;
 
-            const ao = calculateVertexAo(wx, y, wz, face, corner, worldLookup);
-            vertexColor.copy(col).multiplyScalar(ao);
-            target.colors.push(vertexColor.r, vertexColor.g, vertexColor.b);
+          for (let c = 0; c < 4; c++) {
+            const corner = face.corners[c]!;
+            const cxOff = corner[0];
+            const cyOff = corner[1];
+            const czOff = corner[2];
+
+            target.positions.push(baseX + lx + cxOff, wy + cyOff, baseZ + lz + czOff);
+            target.normals.push(dx, dy, dz);
+
+            if (c === 0) target.uvs.push(uvRect.u0, uvRect.v0);
+            else if (c === 1) target.uvs.push(uvRect.u1, uvRect.v0);
+            else if (c === 2) target.uvs.push(uvRect.u1, uvRect.v1);
+            else target.uvs.push(uvRect.u0, uvRect.v1);
+
+            let ao = 1.0;
+            if (enableAo && !isTrans) {
+              const aoGroup = face.aoOffsets[c]!;
+              const s1Id = getLocalOrWorld(lx + aoGroup[0]![0], wy + aoGroup[0]![1], lz + aoGroup[0]![2]);
+              const s2Id = getLocalOrWorld(lx + aoGroup[1]![0], wy + aoGroup[1]![1], lz + aoGroup[1]![2]);
+              const crId = getLocalOrWorld(lx + aoGroup[2]![0], wy + aoGroup[2]![1], lz + aoGroup[2]![2]);
+
+              const s1Solid = s1Id !== BlockId.AIR && getCachedBlockVisual(s1Id).opaqueOccluder;
+              const s2Solid = s2Id !== BlockId.AIR && getCachedBlockVisual(s2Id).opaqueOccluder;
+              const crSolid = crId !== BlockId.AIR && getCachedBlockVisual(crId).opaqueOccluder;
+              ao = vertexAoFactor(s1Solid, s2Solid, crSolid);
+            }
+
+            if (c === 0) ao0 = ao;
+            else if (c === 1) ao1 = ao;
+            else if (c === 2) ao2 = ao;
+            else ao3 = ao;
+
+            // A cor RGB ja vem do atlas procedural; vertex color aplica apenas AO + variacao + sombreamento direcional
+            const shade = ao * tone * face.dirShade;
+            target.colors.push(shade, shade, shade);
+
+            let animWeight = 0.0;
+            if (isWater) {
+              if (face.faceKind === 'top') animWeight = 1.0;
+              else if (face.faceKind === 'side') animWeight = cyOff > 0.5 ? 1.0 : 0.0;
+            } else if (isLeaves) {
+              animWeight = cyOff < 0 ? 0 : cyOff > 1 ? 1 : cyOff;
+            }
+            target.animKinds.push(animKind);
+            target.animWeights.push(animWeight);
           }
 
-          target.indices.push(
-            baseVertexIndex,
-            baseVertexIndex + 1,
-            baseVertexIndex + 2,
-            baseVertexIndex,
-            baseVertexIndex + 2,
-            baseVertexIndex + 3
-          );
+          if (ao0 + ao2 >= ao1 + ao3) {
+            target.indices.push(
+              baseVertexIndex,
+              baseVertexIndex + 1,
+              baseVertexIndex + 2,
+              baseVertexIndex,
+              baseVertexIndex + 2,
+              baseVertexIndex + 3
+            );
+          } else {
+            target.indices.push(
+              baseVertexIndex + 1,
+              baseVertexIndex + 2,
+              baseVertexIndex + 3,
+              baseVertexIndex + 1,
+              baseVertexIndex + 3,
+              baseVertexIndex
+            );
+          }
         }
       }
     }

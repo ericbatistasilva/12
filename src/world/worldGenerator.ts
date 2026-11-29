@@ -75,6 +75,39 @@ export class WorldGenerator {
     return tunnelStrength < 0.155;
   }
 
+  private placeOreVein(
+    blocks: Uint8Array,
+    oreId: number,
+    startX: number,
+    startY: number,
+    startZ: number,
+    size: number,
+    rng: () => number
+  ): void {
+    const indexOf = (x: number, y: number, z: number): number =>
+      y * CHUNK_SIZE_X * CHUNK_SIZE_Z + z * CHUNK_SIZE_X + x;
+
+    let x = startX;
+    let y = startY;
+    let z = startZ;
+
+    for (let i = 0; i < size; i++) {
+      if (x >= 0 && x < CHUNK_SIZE_X && z >= 0 && z < CHUNK_SIZE_Z && y >= 1 && y < WORLD_HEIGHT - 1) {
+        const idx = indexOf(x, y, z);
+        if (blocks[idx] === BlockId.STONE) {
+          blocks[idx] = oreId;
+        }
+      }
+      const dir = Math.floor(rng() * 6);
+      if (dir === 0) x++;
+      else if (dir === 1) x--;
+      else if (dir === 2) y++;
+      else if (dir === 3) y--;
+      else if (dir === 4) z++;
+      else z--;
+    }
+  }
+
   generateChunkBlocks(cx: number, cz: number): Uint8Array {
     const blocks = new Uint8Array(CHUNK_SIZE_X * WORLD_HEIGHT * CHUNK_SIZE_Z);
     const baseX = cx * CHUNK_SIZE_X;
@@ -99,7 +132,8 @@ export class WorldGenerator {
           let blockId: number = BlockId.AIR;
 
           if (y === 0) {
-            blockId = BlockId.STONE;
+            // Camada de Bedrock indestrutível estilo Minecraft
+            blockId = BlockId.BEDROCK;
           } else if (y < sample.height - 3) {
             blockId = BlockId.STONE;
           } else if (y < sample.height) {
@@ -124,7 +158,7 @@ export class WorldGenerator {
             blockId = BlockId.WATER;
           }
 
-          if (blockId !== BlockId.AIR && blockId !== BlockId.WATER && this.isCaveCarved(wx, y, wz, sample.height)) {
+          if (blockId !== BlockId.AIR && blockId !== BlockId.WATER && blockId !== BlockId.BEDROCK && this.isCaveCarved(wx, y, wz, sample.height)) {
             blockId = BlockId.AIR;
           }
 
@@ -133,9 +167,23 @@ export class WorldGenerator {
       }
     }
 
-    // Árvores e vegetação superficial em colunas fora da água
     const chunkRng = mulberry32((this.numericSeed ^ Math.imul(cx, 374761393) ^ Math.imul(cz, 668265263)) >>> 0);
 
+    // Veios de minérios estilo Minecraft (aglomerados determinísticos por profundidade)
+    for (let i = 0; i < 10; i++) {
+      this.placeOreVein(blocks, BlockId.COAL_ORE, Math.floor(chunkRng() * 16), 3 + Math.floor(chunkRng() * 28), Math.floor(chunkRng() * 16), 5, chunkRng);
+    }
+    for (let i = 0; i < 7; i++) {
+      this.placeOreVein(blocks, BlockId.IRON_ORE, Math.floor(chunkRng() * 16), 2 + Math.floor(chunkRng() * 18), Math.floor(chunkRng() * 16), 4, chunkRng);
+    }
+    for (let i = 0; i < 3; i++) {
+      this.placeOreVein(blocks, BlockId.GOLD_ORE, Math.floor(chunkRng() * 16), 2 + Math.floor(chunkRng() * 10), Math.floor(chunkRng() * 16), 3, chunkRng);
+    }
+    for (let i = 0; i < 2; i++) {
+      this.placeOreVein(blocks, BlockId.DIAMOND_ORE, Math.floor(chunkRng() * 16), 1 + Math.floor(chunkRng() * 6), Math.floor(chunkRng() * 16), 3, chunkRng);
+    }
+
+    // Árvores e vegetação superficial em colunas fora da água
     for (let lz = 2; lz < CHUNK_SIZE_Z - 2; lz++) {
       for (let lx = 2; lx < CHUNK_SIZE_X - 2; lx++) {
         const colIdx = lz * CHUNK_SIZE_X + lx;
