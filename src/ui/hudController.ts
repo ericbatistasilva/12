@@ -10,7 +10,7 @@ import { TargetBlockHit } from '../building/blockInteraction.js';
 import { normalizeQualityPreset } from '../engine/visualPipeline.js';
 import type { GameMode, SurvivalSnapshot } from '../survival/survivalSystem.js';
 
-export type ScreenOverlay = 'none' | 'menu' | 'inventory' | 'pause' | 'settings';
+export type ScreenOverlay = 'none' | 'menu' | 'inventory' | 'pause' | 'settings' | 'ai';
 
 export interface HudCallbacks {
   onStartNewWorld: (name: string, seed: string, mode: GameMode) => void;
@@ -26,6 +26,10 @@ export interface HudCallbacks {
   onCloseSettings: () => void;
   onSaveSettings: (settings: GameSettings) => void;
   onExitToMenu: () => void;
+  onOpenAiGuide: (from: 'menu' | 'pause') => void;
+  onCloseAiGuide: () => void;
+  onAskAiGuide: (question: string) => void;
+  onGenerateAiQuest: () => void;
 }
 
 function mustGet<T extends HTMLElement>(id: string): T {
@@ -76,6 +80,15 @@ export class HudController {
   private readonly inventoryScreenEl = mustGet<HTMLElement>('inventory-screen');
   private readonly pauseScreenEl = mustGet<HTMLElement>('pause-screen');
   private readonly settingsScreenEl = mustGet<HTMLElement>('settings-screen');
+  private readonly aiGuideScreenEl = mustGet<HTMLElement>('ai-guide-screen');
+  private readonly polliDockEl = mustGet<HTMLDivElement>('polli-dock');
+  private readonly aiStatusPillEl = mustGet<HTMLDivElement>('ai-status-pill');
+  private readonly aiQuestionInput = mustGet<HTMLInputElement>('ai-question-input');
+  private readonly aiAskBtn = mustGet<HTMLButtonElement>('ai-ask-btn');
+  private readonly aiQuestBtn = mustGet<HTMLButtonElement>('ai-quest-btn');
+  private readonly aiCraftTipBtn = mustGet<HTMLButtonElement>('ai-craft-tip-btn');
+  private readonly aiNightTipBtn = mustGet<HTMLButtonElement>('ai-night-tip-btn');
+  private readonly aiResponseBoxEl = mustGet<HTMLDivElement>('ai-response-box');
 
   private readonly worldNameInput = mustGet<HTMLInputElement>('world-name-input');
   private readonly worldModeSelect = mustGet<HTMLSelectElement>('world-mode-select');
@@ -116,6 +129,42 @@ export class HudController {
 
     mustGet<HTMLButtonElement>('open-menu-settings-btn').addEventListener('click', () => {
       this.callbacks.onOpenSettings('menu');
+    });
+
+    mustGet<HTMLButtonElement>('open-menu-ai-btn').addEventListener('click', () => {
+      this.callbacks.onOpenAiGuide('menu');
+    });
+
+    mustGet<HTMLButtonElement>('open-pause-ai-btn').addEventListener('click', () => {
+      this.callbacks.onOpenAiGuide('pause');
+    });
+
+    mustGet<HTMLButtonElement>('close-ai-btn').addEventListener('click', () => {
+      this.callbacks.onCloseAiGuide();
+    });
+
+    this.aiQuestBtn.addEventListener('click', () => {
+      this.callbacks.onGenerateAiQuest();
+    });
+
+    this.aiCraftTipBtn.addEventListener('click', () => {
+      this.callbacks.onAskAiGuide('Qual ferramenta ou item de crafting devo fabricar agora para evoluir rápido?');
+    });
+
+    this.aiNightTipBtn.addEventListener('click', () => {
+      this.callbacks.onAskAiGuide('Como sobreviver à noite contra Zumbis, Esqueletos, Creepers e Aranhas neste bioma?');
+    });
+
+    this.aiAskBtn.addEventListener('click', () => {
+      this.callbacks.onAskAiGuide(this.aiQuestionInput.value);
+    });
+
+    this.aiQuestionInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.callbacks.onAskAiGuide(this.aiQuestionInput.value);
+      }
     });
 
     mustGet<HTMLButtonElement>('open-pause-settings-btn').addEventListener('click', () => {
@@ -182,6 +231,11 @@ export class HudController {
     this.settingsScreenEl.classList.toggle('hidden', screen !== 'settings');
     this.settingsScreenEl.classList.toggle('active', screen === 'settings');
 
+    this.aiGuideScreenEl.classList.toggle('hidden', screen !== 'ai');
+    this.aiGuideScreenEl.classList.toggle('active', screen === 'ai');
+
+    this.polliDockEl.classList.toggle('hidden', screen !== 'menu' && screen !== 'ai');
+
     const showHud = inGame && screen === 'none';
     this.crosshairEl.classList.toggle('hidden', !showHud);
     this.hudTopEl.classList.toggle('hidden', !showHud);
@@ -189,6 +243,30 @@ export class HudController {
     if (!showHud) {
       this.miningProgressWrapEl.classList.add('hidden');
     }
+  }
+
+  setAiStatus(connected: boolean): void {
+    this.aiStatusPillEl.classList.toggle('connected', connected);
+    this.aiStatusPillEl.classList.toggle('disconnected', !connected);
+    this.aiStatusPillEl.textContent = connected
+      ? '✅ Conta Pollinations conectada — pronto para usar o Guia IA!'
+      : '🔒 Pollinations não conectado — clique em Connect no topo direito';
+  }
+
+  setAiLoading(loading: boolean): void {
+    this.aiAskBtn.disabled = loading;
+    this.aiQuestBtn.disabled = loading;
+    this.aiCraftTipBtn.disabled = loading;
+    this.aiNightTipBtn.disabled = loading;
+    if (loading) {
+      this.aiResponseBoxEl.classList.remove('error');
+      this.aiResponseBoxEl.textContent = '✨ Consultando a IA do Pollinations...';
+    }
+  }
+
+  setAiResponse(text: string, isError = false): void {
+    this.aiResponseBoxEl.classList.toggle('error', isError);
+    this.aiResponseBoxEl.textContent = text;
   }
 
   populateSettingsForm(settings: GameSettings): void {

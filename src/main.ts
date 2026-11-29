@@ -25,6 +25,11 @@ import { WORLD_SAVE_VERSION, WorldStorage } from './persistence/worldStorage.js'
 import { SoundEngine } from './audio/soundEngine.js';
 import { HudController, ScreenOverlay } from './ui/hudController.js';
 import { GameMode, SurvivalSystem } from './survival/survivalSystem.js';
+import {
+  PolliConnectElement,
+  PollinationsGuideClient,
+  WorldGuideContext
+} from './ai/pollinationsClient.js';
 
 class BlockWorldApp {
   private readonly storage = new WorldStorage();
@@ -35,6 +40,8 @@ class BlockWorldApp {
   private settings: GameSettings;
   private activeScreen: ScreenOverlay = 'menu';
   private settingsReturnScreen: 'menu' | 'pause' = 'menu';
+  private aiReturnScreen: 'menu' | 'pause' | 'none' = 'menu';
+  private readonly pollinations = new PollinationsGuideClient();
 
   private currentMeta: WorldMetadata | null = null;
   private generator: WorldGenerator | null = null;
@@ -152,14 +159,104 @@ class BlockWorldApp {
         this.teardownWorld();
         this.hud.renderSavedWorlds(this.storage.listWorlds());
         this.setOverlay('menu');
+      },
+      onOpenAiGuide: (from) => {
+        this.sound.playClick();
+        this.aiReturnScreen = from;
+        this.syncPollinationsAuth();
+        this.setOverlay('ai');
+      },
+      onCloseAiGuide: () => {
+        this.sound.playClick();
+        if (this.aiReturnScreen === 'none' && this.isInWorld()) {
+          this.resumeGameAndLock();
+        } else {
+          this.setOverlay(this.aiReturnScreen);
+        }
+      },
+      onAskAiGuide: (question) => {
+        void this.handleAskAiGuide(question);
+      },
+      onGenerateAiQuest: () => {
+        void this.handleGenerateAiQuest();
       }
     });
 
     this.hud.renderSavedWorlds(this.storage.listWorlds());
     this.hud.renderHotbar(this.inventory);
     this.setOverlay('menu');
+    this.bindPollinationsConnect();
     this.bindWindowEvents();
     this.startLoop();
+  }
+
+  private bindPollinationsConnect(): void {
+    const connectEl = document.getElementById('polli-connect-btn') as PolliConnectElement | null;
+    if (!connectEl) return;
+    const sync = () => {
+      this.pollinations.setApiKey(connectEl.apiKey ?? null);
+      this.hud.setAiStatus(this.pollinations.isConnected());
+    };
+    connectEl.addEventListener('change', sync);
+    window.setTimeout(sync, 400);
+    sync();
+  }
+
+  private syncPollinationsAuth(): void {
+    const connectEl = document.getElementById('polli-connect-btn') as PolliConnectElement | null;
+    if (connectEl && typeof connectEl.apiKey !== 'undefined') {
+      this.pollinations.setApiKey(connectEl.apiKey);
+    }
+    this.hud.setAiStatus(this.pollinations.isConnected());
+  }
+
+  private buildGuideContext(): WorldGuideContext {
+    const dn = this.engine.dayNight.getState();
+    const selectedDef = getBlockDefinition(this.inventory.getSelectedBlockId());
+    let biome = 'Planície';
+    if (this.generator && this.player) {
+      biome = this.generator.getBiomeAt(Math.floor(this.player.position.x), Math.floor(this.player.position.z));
+    }
+    return {
+      worldName: this.currentMeta?.name ?? 'Menu Principal',
+      mode: this.survival?.mode ?? 'survival',
+      biome,
+      clockLabel: dn.clockLabel,
+      period: dn.period,
+      moonPhase: dn.moonPhase.name,
+      dayCount: dn.dayCount,
+      health: this.survival?.health ?? 20,
+      hunger: this.survival?.hunger ?? 20,
+      selectedItem: selectedDef.name
+    };
+  }
+
+  private async handleAskAiGuide(question: string): Promise<void> {
+    this.syncPollinationsAuth();
+    this.hud.setAiLoading(true);
+    try {
+      const answer = await this.pollinations.askWorldGuide(question, this.buildGuideContext());
+      this.hud.setAiResponse(answer, false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao consultar Pollinations.ai.';
+      this.hud.setAiResponse(msg, true);
+    } finally {
+      this.hud.setAiLoading(false);
+    }
+  }
+
+  private async handleGenerateAiQuest(): Promise<void> {
+    this.syncPollinationsAuth();
+    this.hud.setAiLoading(true);
+    try {
+      const quest = await this.pollinations.generateSurvivalQuest(this.buildGuideContext());
+      this.hud.setAiResponse(quest, false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao gerar missão via Pollinations.ai.';
+      this.hud.setAiResponse(msg, true);
+    } finally {
+      this.hud.setAiLoading(false);
+    }
   }
 
   private resetMining(): void {
@@ -202,6 +299,23 @@ class BlockWorldApp {
     });
 
     window.addEventListener('keydown', (e) => {
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') {
+        return;
+      }
+
+      if (e.code === 'KeyH' && this.isInWorld()) {
+        e.preventDefault();
+        if (this.activeScreen === 'ai') {
+          this.resumeGameAndLock();
+        } else if (this.activeScreen === 'none') {
+          this.aiReturnScreen = 'none';
+          this.syncPollinationsAuth();
+          this.setOverlay('ai');
+        }
+        return;
+      }
+
       if (e.code === 'KeyE' && this.isInWorld()) {
         e.preventDefault();
         if (this.activeScreen === 'inventory') {
@@ -213,7 +327,7 @@ class BlockWorldApp {
       }
 
       if (e.code === 'Escape' && this.isInWorld()) {
-        if (this.activeScreen === 'inventory' || this.activeScreen === 'settings') {
+        if (this.activeScreen === 'inventory' || this.activeScreen === 'settings' || this.activeScreen === 'ai') {
           this.setOverlay('pause');
           return;
         }

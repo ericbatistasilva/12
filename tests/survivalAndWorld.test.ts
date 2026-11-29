@@ -16,6 +16,11 @@ import { mineTargetedBlock, settleGravityColumn } from '../src/building/blockInt
 import { stepPlayerPhysics } from '../src/physics/collision.js';
 import { WorldGenerator } from '../src/world/worldGenerator.js';
 import { getBlockFaceUvRect } from '../src/world/blockTextureAtlas.js';
+import {
+  POLLINATIONS_CHAT_ENDPOINT,
+  POLLINATIONS_DEFAULT_MODEL,
+  PollinationsGuideClient
+} from '../src/ai/pollinationsClient.js';
 
 test('DayNightCycle transitions across day, sunset, night and cycles 8 moon phases', () => {
   const cycle = new DayNightCycle(0.5, 1, 240);
@@ -173,4 +178,47 @@ test('Minecraft logic: Bedrock unbreakable, Sand gravity, Water swimming, and ne
     assert.ok(uv.u0 >= 0 && uv.u0 < uv.u1 && uv.u1 <= 1);
     assert.ok(uv.v0 >= 0 && uv.v0 < uv.v1 && uv.v1 <= 1);
   }
+});
+
+test('PollinationsGuideClient requires BYOP key and sends official gen.pollinations.ai request', async () => {
+  let capturedUrl = '';
+  let capturedAuth = '';
+  let capturedModel = '';
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    capturedUrl = String(input);
+    const headers = init?.headers as Record<string, string>;
+    capturedAuth = headers.Authorization ?? '';
+    const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+    capturedModel = body.model ?? '';
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: 'Missão: colete madeira e faça uma picareta de pedra!' } }]
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const client = new PollinationsGuideClient(fakeFetch);
+  const ctx = {
+    worldName: 'Teste',
+    mode: 'survival' as const,
+    biome: 'Floresta',
+    clockLabel: '08:00',
+    period: 'Dia',
+    moonPhase: 'Lua Cheia',
+    dayCount: 1,
+    health: 20,
+    hunger: 20,
+    selectedItem: 'Picareta de Madeira'
+  };
+
+  await assert.rejects(() => client.generateSurvivalQuest(ctx), /Connect/);
+
+  client.setApiKey('sk_test_byop_key');
+  const reply = await client.generateSurvivalQuest(ctx);
+  assert.equal(capturedUrl, POLLINATIONS_CHAT_ENDPOINT);
+  assert.equal(capturedAuth, 'Bearer sk_test_byop_key');
+  assert.equal(capturedModel, POLLINATIONS_DEFAULT_MODEL);
+  assert.match(reply, /Missão/);
 });
